@@ -62,3 +62,6 @@ dist/
 node_modules/
 .env
 .env.local
+
+# Built by tool/libtorrent_mac.sh
+packages/libtorrent_flutter/macos/*.dylib

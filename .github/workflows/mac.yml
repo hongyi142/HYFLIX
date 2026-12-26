@@ -1,0 +1,77 @@
+# Builds hyflix-macos.dmg on GitHub's Mac. Runs when the mac-build branch is pushed; publishes nothing.
+name: Mac build
+on:
+  push:
+    branches: [mac-build]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mac
+  cancel-in-progress: true
+jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Flutter
+        run: |
+          git clone --quiet --depth 1 --branch 3.41.7 https://github.com/flutter/flutter.git "$HOME/flutter"
+          echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache@v6
+        id: engine
+        with:
+          path: packages/libtorrent_flutter/macos/liblibtorrent_flutter.dylib
+          key: engine-${{ hashFiles('tool/libtorrent_mac.sh', 'packages/libtorrent_flutter/src/**') }}
+      - name: Torrent engine
+        if: steps.engine.outputs.cache-hit != 'true'
+        run: |
+          brew list boost >/dev/null 2>&1 || brew install boost
+          bash tool/libtorrent_mac.sh
+      - name: Check the engine and player load
+        run: |
+          flutter build macos --release -t tool/mac_check.dart
+          perl -e 'alarm 60; exec @ARGV' build/macos/Build/Products/Release/hyflix.app/Contents/MacOS/hyflix
+      - name: Build the app
+        run: flutter build macos --release
+      - name: Check it runs on other Macs
+        run: |
+          app=build/macos/Build/Products/Release/hyflix.app
+          codesign --verify --deep --strict "$app"
+          bad=0
+          while read -r f; do
+            file -b "$f" | grep -q Mach-O || continue
+            otool -L "$f" | grep -E '/opt/homebrew|/usr/local|/Users/' && { echo "needs a file only this Mac has: $f"; bad=1; }
+            lipo "$f" -verify_arch arm64 x86_64 || { echo "not for both kinds of Mac: $f"; bad=1; }
+            new=$(vtool -show-build "$f" | awk '$1=="minos"||$1=="version"{split($2,v,"."); if (v[1]*100+v[2]>1015) print $2}' | sort -u)
+            [ -z "$new" ] || { echo "needs macOS $new: $f"; bad=1; }
+          done < <(find "$app" -type f -perm -u+x -o -type f -name '*.dylib')
+          exit $bad
+      - name: Open it
+        run: |
+          build/macos/Build/Products/Release/hyflix.app/Contents/MacOS/hyflix & pid=$!
+          sleep 20
+          screencapture -x screen.png || true
+          kill $pid # fails if the app has already closed
+      - name: Package
+        run: |
+          mkdir dmg
+          ditto build/macos/Build/Products/Release/hyflix.app dmg/HYFLIX.app
+          ln -s /Applications dmg/Applications
+          for i in 1 2 3; do hdiutil create -volname HYFLIX -srcfolder dmg -ov -format UDZO hyflix-macos.dmg && break; sleep 5; done
+          hdiutil verify hyflix-macos.dmg
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hyflix-macos
+          path: hyflix-macos.dmg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screen
+          path: screen.png
+          if-no-files-found: ignore
