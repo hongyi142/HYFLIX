@@ -28,6 +28,9 @@ class Title {
   /// The newest episode out, and the one to come.
   final Spot? last, next;
 
+  /// Episodes with a date from today on, soonest first. Until the title's own page has loaded, only the next one.
+  late final List<Spot> soon = j['soon'] == null ? [?last, ?next] : [for (final s in j['soon']) Spot(s)];
+
   String get k => j['k'];
   String get name => j['name'] ?? '';
   /// The name where it was made. In English everything stays in English.
@@ -142,6 +145,18 @@ String dayOf(DateTime d, [DateTime? now]) => switch (daysTo(d, now)) {
   > 0 && < 7 => tr(_days[d.weekday - 1]),
   _ => tx('${d.day} ${_months[d.month - 1]}', '${d.month}月${d.day}日'),
 };
+
+/// What the titles [keys] have on the day [day] days from today, one entry for each title.
+List<(Title, List<Spot>)> airingOn(Iterable<String> keys, int day, [DateTime? now]) => [
+  for (final k in keys)
+    if (titleOf(k).soon.where((s) => daysTo(s.date, now) == day).toList() case final l when l.isNotEmpty) (titleOf(k), l),
+];
+
+/// The first episode still to come, today's included.
+Spot? nextUp(Title t, [DateTime? now]) => t.soon.where((s) => daysTo(s.date, now) >= 0).firstOrNull;
+
+/// "Mon"
+String dayShort(DateTime d) => tx(_days[d.weekday - 1].substring(0, 3), tr(_days[d.weekday - 1]));
 
 String spotName(Title t, Spot s) => t.seasons > 1 ? tx('S${s.season}, E${s.n}', '第 ${s.season} 季第 ${s.n} 集') : tx('Episode ${s.n}', '第 ${s.n} 集');
 

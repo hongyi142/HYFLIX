@@ -4,17 +4,26 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:http/http.dart' as http;
 import 'package:libtorrent_flutter/libtorrent_flutter.dart' if (dart.library.js_interop) 'web/libtorrent.dart' hide FileInfo;
 import 'package:path_provider/path_provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'api.dart';
+import 'engine.dart' show Track;
 import 'fetch.dart';
 import 'state.dart';
 
 /// Where to play a torrent's video from. Call [close] when done with it.
 class Found {
-  const Found(this.url, this.files, this.close);
+  const Found(this.url, this.files, this.close, {this.sounds = const [], this.swap});
   final String url;
   final List<Part> files;
   final void Function() close;
+
+  /// In a browser one stream has one sound. These are the others, and [swap] gets a link that plays one.
+  final List<Track> sounds;
+  final Future<String> Function(Track)? swap;
 }
 
 /// Swapped out in tests.
@@ -22,9 +31,13 @@ Future<Found> Function(String src, String k, int ep, String? part, Stop stop) fi
 
 Future<Found> _find(String src, String k, int ep, String? part, Stop stop) async {
   if (app.torrents == 'Off') throw const Trouble(torrentsOff);
-  if (app.torrents == 'Direct') return direct.play(src, k, ep, part, stop);
+  if (app.torrents == 'Direct') {
+    if (kIsWeb) throw const Trouble(torrentsDirectWeb);
+    return direct.play(src, k, ep, part, stop);
+  }
   final box = TorBox(app.torboxKey, stop);
-  return Found(await box.link(src, k, ep, part), box.files, () {});
+  final url = await box.link(src, k, ep, part);
+  return Found(url, box.files, () {}, sounds: box.sounds, swap: box.sounds.length > 1 ? box.swap : null);
 }
 
 /// The .torrent file behind [src], fetched first when it's on the web.
@@ -182,6 +195,78 @@ class TorBox {
   /// Swapped out in tests.
   static String base = 'https://api.torbox.app/v1/api';
 
+  /// In a browser TorBox refuses other sites, so the torbox function asks with the key saved in the account.
+  static Future<Map<String, dynamic>> _web(String op, Map<String, dynamic> body, [Stop? stop]) async {
+    Future<http.Response> ask() async {
+      final token = Supabase.instance.client.auth.currentSession?.accessToken ?? '';
+      if (token.isEmpty) throw StateError('no_session');
+      return http
+          .post(
+            Uri.parse('$server/functions/v1/torbox'),
+            headers: {'apikey': serverKey, 'authorization': 'Bearer $token', 'content-type': 'application/json'},
+            body: jsonEncode({'op': op, ...body}),
+          )
+          .timeout(const Duration(seconds: 55));
+    }
+
+    dynamic read(http.Response r) {
+      try {
+        return jsonDecode(utf8.decode(r.bodyBytes));
+      } catch (_) {
+        return null; // Not JSON, so it is not good news.
+      }
+    }
+
+    http.Response r;
+    dynamic j;
+    try {
+      r = await ask();
+      j = read(r);
+      // A session that just ran out can be renewed and asked again.
+      if (r.statusCode == 401 && j is Map && j['error'] == 'sign_in') {
+        await Supabase.instance.client.auth.refreshSession();
+        r = await ask();
+        j = read(r);
+      }
+    } catch (_) {
+      stop?.check();
+      throw const Trouble('Can’t reach TorBox. Try again.');
+    }
+    if (r.statusCode == 200 && j is Map) return Map<String, dynamic>.from(j);
+    if (stop?.on ?? false) throw const Trouble('');
+    switch (j is Map ? j['error'] : null) {
+      case 'no_key':
+        throw const Trouble('Add your TorBox key in Settings, Sources.');
+      case 'bad_key':
+        throw const Trouble('TorBox didn’t accept your key.');
+      case 'busy':
+        throw const Trouble('TorBox is busy. Wait a minute, then try again.');
+      case 'plan':
+        throw const Trouble('TorBox needs a paid plan for this.');
+      case 'unreachable':
+      case 'sign_in':
+        throw const Trouble('Can’t reach TorBox. Try again.');
+      default:
+        throw const Trouble('TorBox couldn’t open this torrent.');
+    }
+  }
+
+  /// The hashes among [hashes] that TorBox already has ready to play.
+  static Future<Set<String>> cached(List<String> hashes) async {
+    if (hashes.isEmpty) return {};
+    try {
+      if (kIsWeb) {
+        final d = await _web('cached', {'hashes': hashes});
+        return {for (final x in (d['cached'] as List? ?? const [])) '$x'.toLowerCase()};
+      }
+      if (app.torboxKey.isEmpty) return {};
+      final data = await TorBox(app.torboxKey, Stop())._ask('torrents/checkcached', q: {'format': 'list'}, body: utf8.encode(jsonEncode({'hashes': hashes})), type: 'application/json');
+      return {for (final x in (data is List ? data : const [])) if (x is Map && x['hash'] != null) '${x['hash']}'.toLowerCase()};
+    } catch (_) {
+      return {};
+    }
+  }
+
   Future<dynamic> _ask(String path, {Map<String, String> q = const {}, List<int>? body, String? type}) async {
     if (key.isEmpty) throw const Trouble('Add your TorBox key in Settings, Sources.');
     try {
@@ -207,9 +292,21 @@ class TorBox {
   }
 
   /// Throws when the key doesn't work.
-  Future<void> check() => _ask('user/me');
+  Future<void> check() async {
+    if (key.isEmpty) throw const Trouble('Add your TorBox key in Settings, Sources.');
+    if (kIsWeb) {
+      await _web('check', {'key': key}, stop);
+      return;
+    }
+    await _ask('user/me');
+  }
 
   Future<int> _add(String src) async {
+    if (kIsWeb) {
+      if (!src.startsWith('magnet:')) throw const Trouble(torrentFileWeb);
+      final d = await _web('add', {'src': src}, stop), id = d['id'];
+      return id is num ? id.toInt() : throw const Trouble('TorBox couldn’t open this torrent.');
+    }
     const line = 'hyflix-7d1f0c';
     final file = src.startsWith('magnet:') ? null : await (await _file(src, stop)).readAsBytes();
     final body = [
@@ -224,6 +321,7 @@ class TorBox {
 
   /// A link to the right file, once TorBox has all of it.
   Future<String> link(String src, String k, int ep, String? part, {Duration patience = const Duration(seconds: 25)}) async {
+    if (kIsWeb) return _linkWeb(src, k, ep, part, patience);
     final id = await _add(src), since = Stopwatch()..start();
     while (true) {
       stop.check();
@@ -240,6 +338,37 @@ class TorBox {
       }
       if (since.elapsed > patience) throw const Trouble('TorBox is still getting this torrent. Try again in a few minutes.');
       await Future.delayed(Duration(seconds: patience.inHours > 0 ? 10 : 3));
+    }
+  }
+
+  /// The sounds in the file being played, by their place in it. The first is what [link] gives.
+  List<Track> sounds = const [];
+  Map<String, dynamic> _playing = const {};
+  Future<String> swap(Track x) async => _url(await _web('link', {..._playing, 'audio': int.parse(x.id)}, stop));
+
+  static String _url(Map<String, dynamic> d) {
+    final url = '${d['url'] ?? ''}';
+    return url.startsWith('https://') || url.startsWith('http://') ? url : throw const Trouble('TorBox couldn’t open this torrent.');
+  }
+
+  /// The same in a browser: the torbox function holds the key, picks the file and turns it into a link.
+  Future<String> _linkWeb(String src, String k, int ep, String? part, Duration patience) async {
+    final id = await _add(src), since = Stopwatch()..start();
+    while (true) {
+      stop.check();
+      final t = await _web('list', {'id': id}, stop), raw = t['files'];
+      files = [for (final f in raw is List ? raw : const []) Part((f['id'] as num).toInt(), '${f['name'] ?? ''}', (f['size'] as num?)?.toInt() ?? 0)];
+      if (files.isNotEmpty) {
+        final want = partFor(files, k, ep, part);
+        if (t['ready'] == true) {
+          _playing = {'id': id, 'fileId': want.id};
+          final d = await _web('link', _playing, stop);
+          sounds = [for (final (i, x) in (d['audios'] as List? ?? const []).indexed) Track('$i', lang: '${x['lang']}', title: '${x['title']}', main: x['main'] == true)];
+          return _url(d);
+        }
+      }
+      if (since.elapsed > patience) throw const Trouble('TorBox is still getting this torrent. Try again in a few minutes.');
+      await Future.delayed(const Duration(seconds: 3));
     }
   }
 }

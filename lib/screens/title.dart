@@ -21,21 +21,55 @@ class TitlePage extends StatefulWidget {
 class _TitlePageState extends State<TitlePage> {
   Title get t => titleOf(widget.k);
 
-  /// Episodes by season, or in tens. Long runs go in fifties.
-  List<(String, List<Episode>)> get groups {
-    final eps = episodesOf(widget.k), step = eps.length > 100 ? 50 : 10;
-    return [
-      if (t.seasons > 1)
-        for (final s in {for (final e in eps) e.season}) (tx('Season $s', '第 $s 季'), eps.where((e) => e.season == s).toList())
-      else
-        for (var i = 0; i < eps.length; i += step) ('${i + 1}–${(i + step).clamp(0, eps.length)}', eps.sublist(i, (i + step).clamp(0, eps.length))),
-    ];
+  /// Episodes by season, or in tens. Long runs and long seasons go in fifties, and more than ten of anything get a wider step first.
+  List<_Part> get parts {
+    final eps = episodesOf(widget.k);
+    if (t.seasons < 2) return _runs(eps, eps.length > 100 ? 50 : 10);
+    return _widen([
+      for (final s in {for (final e in eps) e.season})
+        () {
+          final own = eps.where((e) => e.season == s).toList();
+          return _Part(tx('Season $s', '第 $s 季'), own, own.length > 50 ? _runs(own, 50) : const [], season: true);
+        }(),
+    ]);
   }
 
-  String? _group;
-  String get group => _group ?? (groups.where((g) => g.$2.any((e) => e.n == (app.resume(widget.k)?.ep ?? 1))).firstOrNull ?? groups.firstOrNull)?.$1 ?? '';
-  set group(String v) => _group = v;
-  List<Episode> get shown => groups.where((g) => g.$1 == group).firstOrNull?.$2 ?? const [];
+  static List<_Part> _runs(List<Episode> eps, int step) => _widen([
+    for (var i = 0; i < eps.length; i += step)
+      () {
+        final some = eps.sublist(i, (i + step).clamp(0, eps.length));
+        return _Part(_span(some.first.inSeason, some.last.inSeason), some, const []);
+      }(),
+  ]);
+
+  static List<_Part> _widen(List<_Part> all) => all.length <= 10
+      ? all
+      : [
+          for (var i = 0; i < all.length; i += 10)
+            () {
+              final some = all.sublist(i, (i + 10).clamp(0, all.length)), a = some.first.eps.first, b = some.last.eps.last;
+              if (some.length == 1) return some.first;
+              final seasons = some.first.season, name = seasons ? _span(a.season, b.season) : _span(a.inSeason, b.inSeason);
+              return _Part(seasons ? tx('Seasons $name', '第 $name 季') : name, [for (final p in some) ...p.eps], some, season: seasons);
+            }(),
+        ];
+
+  static String _span(int a, int b) => a == b ? '$a' : '$a–$b';
+
+  /// An episode in the part being shown, and how many steps into the bar we are.
+  int? _at;
+  int _deep = 0;
+
+  /// The part being shown, after the wider ones it is in.
+  List<_Part> get path {
+    final n = _at ?? app.resume(widget.k)?.ep ?? 1, way = <_Part>[];
+    for (var level = parts; level.isNotEmpty; level = way.last.parts) {
+      way.add(level.where((p) => p.eps.any((e) => e.n == n)).firstOrNull ?? level.first);
+    }
+    return way;
+  }
+
+  List<Episode> get shown => path.lastOrNull?.eps ?? const [];
 
   /// False for a series that is announced but not out.
   bool get out => t.isMovie || !t.full || episodesOf(widget.k).isNotEmpty;
@@ -118,7 +152,8 @@ class _TitlePageState extends State<TitlePage> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              Art(widget.k, pos: Alignment.center, big: true),
+              // Ends under the solid part of the shade. Ending with it leaves a thin line when the edge falls between two pixels.
+              Positioned(left: 0, right: 0, top: 0, bottom: 2, child: Art(widget.k, pos: Alignment.center, big: true)),
               const Scrim([(0, Color(0xcc05060a)), (.42, Color(0x5905060a)), (.64, Color(0x0005060a))], across: true),
               Scrim([(0, bg), (.01, bg), (.3, shade(.4)), (.55, shade(0))]),
               if (f.desk) Positioned(left: 48, top: 112, child: backTo('Back', () => Navigator.pop(context))),
@@ -134,6 +169,8 @@ class _TitlePageState extends State<TitlePage> {
                     metaLine(t.orig, factsOf(t)),
                     const SizedBox(height: 10),
                     ConstrainedBox(constraints: const BoxConstraints(maxWidth: 540), child: T(t.blurb, z: 18, w: 400, c: soft, h: 1.5, lines: 4)),
+                    const SizedBox(height: 14),
+                    _made(),
                     const SizedBox(height: 24),
                     Row(
                       spacing: 12,
@@ -164,29 +201,7 @@ class _TitlePageState extends State<TitlePage> {
                         spacing: 24,
                         children: [
                           h2(t.isMovie ? 'Cast' : 'Episodes', 26),
-                          if (groups.length > 1)
-                            Flexible(
-                              child: SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(color: wash(.08), borderRadius: BorderRadius.circular(26)),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(4),
-                                    child: Row(
-                                      children: [
-                                        for (final (g, _) in groups)
-                                          Tap(
-                                            label: t.seasons > 1 ? g : tx('Episodes $g', '第 $g 集'),
-                                            on: g == group,
-                                            onTap: () => setState(() => group = g),
-                                            child: Container(height: 44, alignment: Alignment.center, padding: const EdgeInsets.symmetric(horizontal: 17), decoration: BoxDecoration(color: wash(g == group ? .22 : 0), borderRadius: BorderRadius.circular(22)), child: T(g, w: 600)),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
+                          if (parts.length > 1 || parts.any((p) => p.parts.isNotEmpty)) Flexible(child: _bar()),
                         ],
                       ),
                     ),
@@ -201,16 +216,6 @@ class _TitlePageState extends State<TitlePage> {
                   const SizedBox(height: 18),
                   Cells(target: 207, min: 3, items: t.similar.length, cell: (i, w) => Poster(t.similar[i], w: w, h: w * 1.5)),
                 ],
-                if (t.isMovie) ...[
-                  Padding(padding: const EdgeInsets.only(top: 46, bottom: 28), child: SizedBox(height: 1, width: double.infinity, child: ColoredBox(color: wash(.14)))),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(child: _facts([('Director', t.by.join(', ')), ('Released', t.when)])),
-                      Expanded(child: _facts([('Language', t.langs.join(tx(', ', '、'))), ('Country', t.places.map(tr).join(tx(', ', '、')))])),
-                    ],
-                  ),
-                ],
               ],
             )),
           ),
@@ -219,14 +224,20 @@ class _TitlePageState extends State<TitlePage> {
     );
   }
 
-  Widget _facts(List<(String, String)> f) => Column(
-    children: [
-      for (final (a, b) in f)
-        if (b.isNotEmpty) Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Row(children: [SizedBox(width: 124, child: T(a, c: mute)), Expanded(child: T(b))]),
-        ),
-    ],
+  /// Who made it and where, on one quiet line. The line is kept free until it's known, so nothing jumps.
+  Widget _made() => ConstrainedBox(
+    constraints: const BoxConstraints(minHeight: 22),
+    child: Wrap(
+      spacing: 24,
+      runSpacing: 6,
+      children: [
+        for (final (a, b) in [(t.isMovie ? 'Director' : 'Created by', t.by.join(tx(', ', '、'))), ('Language', t.langs.map(tr).join(tx(', ', '、'))), ('Country', t.places.map(tr).join(tx(', ', '、')))])
+          if (b.isNotEmpty)
+            Text.rich(
+              TextSpan(children: [TextSpan(text: '${tr(a)}  ', style: ts(15, c: const Color(0xffc9cad1), h: 1.4)), TextSpan(text: b, style: ts(15, w: 600, c: const Color(0xffececf0), h: 1.4))]),
+            ),
+      ],
+    ),
   );
 
   Widget _initials(String n, double s) => T(n.split(' ').where((x) => x.isNotEmpty).take(2).map((x) => x.characters.first).join(), z: s * .3, w: 600);
@@ -341,18 +352,18 @@ class _TitlePageState extends State<TitlePage> {
       ),
       Padding(
         padding: EdgeInsets.fromLTRB(f.x, 20, f.x, 40 + f.pads.bottom),
-        child: _load(() => Column(
+        child: _load(() {
+          final all = parts, long = all.any((p) => p.parts.isNotEmpty);
+          return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
                 Expanded(child: h2(t.isMovie ? 'Cast' : 'Episodes')),
-                if (groups.length > 1)
-                  Builder(
-                    builder: (c) => Btn(group, trail: 'chev', h: 44, label: tx('Showing $group. Choose episodes', '当前为 $group，点击选择剧集'), onTap: () => choose(c, 'Episodes', [for (final (g, _) in groups) (g, null)], group, (v) => setState(() => group = v))),
-                  ),
+                if (!long && all.length > 1) _menu(all, path.first.name, (p) => setState(() => _at = p.eps.first.n)),
               ],
             ),
+            if (long) Padding(padding: const EdgeInsets.only(top: 12), child: _bar()),
             const SizedBox(height: 8),
             if (t.isMovie)
               Padding(padding: const EdgeInsets.only(top: 8), child: _cast(f))
@@ -366,9 +377,53 @@ class _TitlePageState extends State<TitlePage> {
               Cells(target: 108, min: 3, gap: 12, rowGap: 18, items: t.similar.length, cell: (i, w) => Poster(t.similar[i], w: w, h: w * 1.48, fs: 14)),
             ],
           ],
-        )),
+        );
+        }),
       ),
     ],
+  );
+
+  Widget _bar() {
+    final way = path, d = _deep.clamp(0, way.length - 1), now = way[d];
+    // Inside a season its name stays in the bar.
+    final season = way.take(d).where((p) => p.season).lastOrNull;
+    return AnimatedSize(
+      duration: ms(context, 280),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.centerLeft,
+      child: AnimatedSwitcher(
+        duration: ms(context, 220),
+        layoutBuilder: (now, old) => Stack(
+          alignment: Alignment.centerLeft,
+          children: [
+            // The one leaving fills the bar, so it can't hold it at the old width.
+            for (final o in [...old, ?now])
+              Positioned(
+                key: o.key,
+                left: o == now ? null : 0,
+                right: o == now ? null : 0,
+                child: IgnorePointer(ignoring: o != now, child: ExcludeSemantics(excluding: o != now, child: o)),
+              ),
+          ],
+        ),
+        child: _Strip(
+          d == 0 ? parts : way[d - 1].parts,
+          now.name,
+          (p) => setState(() {
+            // The one already open keeps its place.
+            if (p.name != now.name) _at = p.eps.first.n;
+            _deep = p.parts.isEmpty ? d : d + 1;
+          }),
+          key: ValueKey(d),
+          back: d == 0 ? null : () => setState(() => _deep = d - 1),
+          inside: season?.name,
+        ),
+      ),
+    );
+  }
+
+  Widget _menu(List<_Part> all, String now, ValueChanged<_Part> pick) => Builder(
+    builder: (c) => Btn(now, trail: 'chev', h: 44, label: tx('Showing $now. Choose episodes', '当前为 $now，点击选择剧集'), onTap: () => choose(c, 'Episodes', [for (final p in all) (p.name, null)], now, (v) => pick(all.firstWhere((p) => p.name == v)))),
   );
 
   Widget _phoneRow(Episode e) {
@@ -400,4 +455,98 @@ class _TitlePageState extends State<TitlePage> {
       ),
     );
   }
+}
+
+/// Some episodes in a row, and the smaller parts they split into.
+class _Part {
+  const _Part(this.name, this.eps, this.parts, {this.season = false});
+  final String name;
+  final List<Episode> eps;
+  final List<_Part> parts;
+  final bool season;
+  String get spoken => season ? name : tx('Episodes $name', '第 $name 集');
+}
+
+/// Choices in a row. The chosen one is always in view, also when the row has to scroll.
+class _Strip extends StatefulWidget {
+  const _Strip(this.all, this.now, this.pick, {super.key, this.back, this.inside});
+  final List<_Part> all;
+  final String now;
+  final ValueChanged<_Part> pick;
+
+  /// Goes back to the wider ranges.
+  final VoidCallback? back;
+
+  /// The season these are in, shown beside the arrow.
+  final String? inside;
+  @override
+  State<_Strip> createState() => _StripState();
+}
+
+class _StripState extends State<_Strip> {
+  final _keys = <String, GlobalKey>{};
+
+  void _show() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    final c = _keys[widget.now]?.currentContext;
+    // Only this row: Scrollable.ensureVisible would move the page as well.
+    if (c != null) Scrollable.of(c).position.ensureVisible(c.findRenderObject()!, alignment: .5).ignore();
+  });
+
+  @override
+  void initState() {
+    super.initState();
+    _show();
+  }
+
+  @override
+  void didUpdateWidget(_Strip was) {
+    super.didUpdateWidget(was);
+    if (was.now != widget.now) _show();
+  }
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(26),
+    child: ColoredBox(
+      color: wash(.08),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (widget.back != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 4),
+              child: Tap(
+                label: tx('Back to all episodes', '返回全部剧集'),
+                onTap: widget.back,
+                child: Container(
+                  height: 44,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(spacing: 6, children: [const Ic('back', size: 20), if (widget.inside != null) T(widget.inside!, raw: true, w: 600, c: soft)]),
+                ),
+              ),
+            ),
+          Flexible(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.all(4),
+              child: Row(
+                children: [
+                  for (final p in widget.all)
+                    KeyedSubtree(
+                      key: _keys[p.name] ??= GlobalKey(),
+                      child: Tap(
+                        label: p.spoken,
+                        on: p.name == widget.now,
+                        onTap: () => widget.pick(p),
+                        child: Container(height: 44, alignment: Alignment.center, padding: const EdgeInsets.symmetric(horizontal: 17), decoration: BoxDecoration(color: wash(p.name == widget.now ? .22 : 0), borderRadius: BorderRadius.circular(22)), child: T(p.name, raw: true, w: 600)),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }

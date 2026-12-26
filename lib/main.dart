@@ -129,7 +129,7 @@ class _ToastHostState extends State<ToastHost> with SingleTickerProviderStateMix
     if (t != null) {
       last = t;
       life
-        ..duration = Duration(milliseconds: t.undo == null ? 2600 : 8000)
+        ..duration = Duration(milliseconds: t.file != null ? 10000 : t.undo == null ? 2600 : 8000)
         ..forward(from: 0);
     } else {
       life.stop();
@@ -142,6 +142,44 @@ class _ToastHostState extends State<ToastHost> with SingleTickerProviderStateMix
     app.toast.removeListener(changed);
     life.dispose();
     super.dispose();
+  }
+
+  /// The folders a new title can go into. It is in My List already, so this can be ignored.
+  Widget _folders(Toast t, Fit f) {
+    final text = T(t.text, z: 16, w: 600);
+    final row = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        spacing: 8,
+        children: [
+          for (final d in app.folders) Btn(d.name, icon: 'folder', h: 44, onTap: () => app.addToFolder(app.folder(d.id) ?? d, [t.file!])),
+          Btn(
+            'New folder',
+            icon: 'plus',
+            h: 44,
+            onTap: () {
+              app.toast.value = null;
+              goTo(nav.currentContext!, Section.library);
+              app.newFolder.value = t.file;
+            },
+          ),
+        ],
+      ),
+    );
+    // Stays while the mouse is on it.
+    return MouseRegion(
+      onEnter: (_) => life.stop(),
+      onExit: (_) => app.toast.value == t ? life.forward() : null,
+      child: f.phone
+          ? Padding(
+              padding: const EdgeInsets.only(top: 8, bottom: 4),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [text, row]),
+            )
+          : ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 860),
+              child: Row(mainAxisSize: MainAxisSize.min, spacing: 16, children: [text, Flexible(child: row)]),
+            ),
+    );
   }
 
   @override
@@ -173,8 +211,8 @@ class _ToastHostState extends State<ToastHost> with SingleTickerProviderStateMix
                           child: ConstrainedBox(
                             constraints: const BoxConstraints(minHeight: 52),
                             child: Padding(
-                              padding: EdgeInsets.fromLTRB(22, 4, t.undo == null ? 22 : 5, 4),
-                              child: Row(
+                              padding: EdgeInsets.fromLTRB(22, 4, t.undo == null && t.file == null ? 22 : 5, 4),
+                              child: t.file != null ? _folders(t, f) : Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Flexible(child: T(t.text, z: 16, w: 600)),

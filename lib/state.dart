@@ -11,6 +11,20 @@ import 'words.dart';
 
 enum Section { home, movies, shows, anime, library, party, search, settings }
 
+/// A part of My List with a name. A title can be in several.
+class Folder {
+  const Folder(this.id, this.name, this.keys, this.at);
+
+  /// Made from the time it was created, so sorting by it gives that order.
+  final String id, name;
+
+  /// May still mention titles that left My List, so putting one back also puts it back here.
+  final List<String> keys;
+
+  /// When it last changed, in milliseconds.
+  final int at;
+}
+
 class Watch {
   Watch(this.k, this.ep, this.p, this.at);
   final String k;
@@ -89,9 +103,12 @@ class CoverBox {
 }
 
 class Toast {
-  Toast(this.text, [this.undo]);
+  Toast(this.text, [this.undo, this.file]);
   final String text;
   final VoidCallback? undo;
+
+  /// A title just put in My List, that can go straight into a folder from here.
+  final String? file;
 }
 
 /// Download queue: one at a time, the rest wait their turn. Kept in a file, so it survives closing the app.
@@ -434,6 +451,9 @@ class AppState extends ChangeNotifier {
   /// Bumped to open the Library straight on Downloads.
   final showDownloads = ValueNotifier(0);
 
+  /// Opens a new folder in the library, with this title in it.
+  final newFolder = ValueNotifier<String?>(null);
+
   /// Lets a section step back inside itself first. Returns false when it is
   /// already at its top level.
   final stepBack = <Section, bool Function()>{};
@@ -502,6 +522,7 @@ class AppState extends ChangeNotifier {
     hist = fresh ? [] : [Watch('t90761', 12, 72, ago(0)), Watch('t225008', 2, 15, ago(0)), Watch('m157336', 0, 38, ago(1)), Watch('t106449', 31, 60, ago(1)), Watch('t90761', 11, 100, ago(1)), Watch('t95480', 4, 46, ago(3)), Watch('m682110', 0, 24, ago(3)), Watch('t95396', 5, 100, ago(4)), Watch('m396535', 0, 100, ago(4))];
     recent = [];
     _listed.clear();
+    folders = [];
     list = fresh ? [] : ['t90761', 'm157336', 't106449', 't225008', 'm666277', 't95396', 't94796', 'm693134', 't95480', 'm396535', 'm682110', 'm293670'];
     dl.set(
       fresh
@@ -580,7 +601,7 @@ class AppState extends ChangeNotifier {
 
   // ---------- What is kept. One entry per thing, so devices can be merged.
 
-  static const kinds = {'list', 'hist', 'video', 'cover', 'set'};
+  static const kinds = {'list', 'folder', 'hist', 'video', 'cover', 'set'};
 
   /// When each title was put in My List, in milliseconds.
   final _listed = <String, int>{};
@@ -600,6 +621,7 @@ class AppState extends ChangeNotifier {
     }
     return {
       for (final k in list) 'list/$k': {'at': _listed[k]},
+      for (final d in folders) 'folder/${d.id}': {'name': d.name, 'keys': d.keys, 'at': d.at},
       for (final w in hist) 'hist/${w.k}/${w.ep}': {'p': (w.p * 100).round() / 100, 'at': w.at.millisecondsSinceEpoch},
       for (final MapEntry(key: (k, ep), value: src) in videos.entries)
         if (_shared(src)) 'video/$k/$ep': {'src': src, 'part': parts[(k, ep)]},
@@ -623,6 +645,7 @@ class AppState extends ChangeNotifier {
     final l = of('list').toList()..sort((a, b) => (b.$2['at'] as int) - (a.$2['at'] as int));
     list = [for (final (id, _) in l) id[0]];
     _listed.addAll({for (final (id, v) in l) id[0]: v['at']});
+    folders = [for (final (id, v) in of('folder')) Folder(id[0], v['name'], [...v['keys'] as List], v['at'])]..sort((a, b) => a.id.compareTo(b.id));
     hist = [for (final (id, v) in of('hist')) Watch(id[0], int.parse(id[1]), (v['p'] as num).toDouble(), DateTime.fromMillisecondsSinceEpoch(v['at']))]..sort((a, b) => b.at.compareTo(a.at));
     final local = here ?? keepHere();
     videos.clear();
@@ -668,11 +691,49 @@ class AppState extends ChangeNotifier {
     recent = [...?s['recent'] as List?];
   });
 
+  /// My List in parts, oldest first.
+  List<Folder> folders = [];
+  Folder? folder(String id) => folders.where((d) => d.id == id).firstOrNull;
+  List<String> inFolder(Folder d) => [for (final k in list) if (d.keys.contains(k)) k];
+
+  /// Changes the folder with this [id], or makes one when there is none. Returns its id.
+  /// shortcut: when two devices change one folder while offline, the later one wins as a whole.
+  String putFolder(String? id, String name, Iterable<String> keys) {
+    final now = DateTime.now().millisecondsSinceEpoch, d = Folder(id ?? '$now', name, [...keys], now);
+    update(() => folders = [...folders.where((x) => x.id != d.id), d]..sort((a, b) => a.id.compareTo(b.id)));
+    return d.id;
+  }
+
+  void dropFolder(String id) => update(() => folders = folders.where((d) => d.id != id).toList());
+
   bool saved(String k) => list.contains(k);
-  void toggleSaved(String k) => update(() {
-    if (!saved(k)) _listed[k] = DateTime.now().millisecondsSinceEpoch;
-    list = saved(k) ? list.where((x) => x != k).toList() : [k, ...list];
-  });
+  void toggleSaved(String k) {
+    final add = !saved(k);
+    update(() {
+      if (add) _listed[k] = DateTime.now().millisecondsSinceEpoch;
+      list = add ? [k, ...list] : list.where((x) => x != k).toList();
+    });
+    // Taken out and put back: it returns to the folder it was in.
+    final was = folders.where((d) => d.keys.contains(k)).firstOrNull;
+    if (add) {
+      toast.value = was == null ? Toast('Added to My List. Choose a folder?', null, k) : Toast(tx('Added to ${was.name}', '已加入 ${was.name}'));
+    } else if (toast.value?.file == k) {
+      toast.value = null;
+    }
+  }
+
+  bool inAnyFolder(String k) => folders.any((d) => d.keys.contains(k));
+
+  /// Adds to a folder, and says so with a way back.
+  void addToFolder(Folder d, Iterable<String> keys) {
+    final add = [for (final x in keys) if (!d.keys.contains(x)) x];
+    if (add.isEmpty) return say(tx('Already in ${d.name}', '已在 ${d.name} 中'));
+    putFolder(d.id, d.name, [...d.keys, ...add]);
+    say(add.length == 1 ? tx('Added to ${d.name}', '已加入 ${d.name}') : tx('Added ${add.length} to ${d.name}', '已将 ${add.length} 项加入 ${d.name}'), () {
+      final now = folder(d.id);
+      if (now != null) putFolder(now.id, now.name, now.keys.where((x) => !add.contains(x)));
+    });
+  }
 
   void say(String text, [VoidCallback? undo]) => toast.value = Toast(text, undo);
 

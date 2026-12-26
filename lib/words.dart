@@ -25,7 +25,7 @@ const words = {
 
   // Titles
   'Play': '播放', 'Resume': '继续播放', 'Pause': '暂停', 'Details': '详情', 'My List': '我的片单', 'Add to My List': '加入我的片单', 'Remove from My List': '从我的片单移除', 'Watch together': '一起看', 'Party': '一起看',
-  'Download': '下载', 'Downloads': '下载', 'In Downloads': '已在下载中', 'Episodes': '剧集列表', 'Cast': '演员', 'More Like This': '更多类似内容', 'Director': '导演', 'Released': '上映年份', 'Country': '国家/地区', 'Watched': '已看完',
+  'Download': '下载', 'Downloads': '下载', 'In Downloads': '已在下载中', 'Episodes': '剧集列表', 'Cast': '演员', 'More Like This': '更多类似内容', 'Director': '导演', 'Created by': '主创', 'Country': '国家/地区', 'Watched': '已看完',
   'Movie': '电影', 'Show': '剧集', 'Donghua': '国漫', 'Variety': '综艺', 'No episodes are out yet.': '暂无已播出的剧集。', 
   'Continue Watching': '继续观看', 'New Movies': '新片上线', 'New Episodes': '最新更新', 'Top 10 This Week': '本周十大热门', 'Top Trending Series': '热门剧集', 'Top Trending Chinese Series': '热门国产剧', 'Top Trending Korean Series': '热门韩剧', 'Top Trending Chinese Animation': '热门国漫', 'Top Trending Hong Kong Series': '热门港剧', 'Popular Right Now': '正在热播', 'New and trending': '最新热门',
   'New This Week': '本周更新', 'No new episodes on this day.': '这一天没有更新。', 'New movie': '新片', 'Popular this week': '本周热门',
@@ -33,6 +33,9 @@ const words = {
   'Popular': '热门', 'Newest': '最新', 'Top rated': '高分', 
 
   // Days
+  'Added to My List. Choose a folder?': '已加入我的片单。要放进文件夹吗？', 'Everything you saved is in a folder.': '收藏的内容都已放进文件夹。',
+  'Folders': '文件夹', 'New folder': '新建文件夹', 'Folder name': '文件夹名称', 'Delete folder': '删除文件夹', 'Add to folder': '加入文件夹', 'Edit folder': '编辑文件夹', 'Choose what goes in it': '选择要放入的内容', 'Nothing in this folder yet. Press Edit to choose titles.': '文件夹还是空的。点击编辑来选择内容。',
+  'Saved': '已收藏', 'Later': '之后',
   'today': '今天', 'yesterday': '昨天', 'tomorrow': '明天', 'Today': '今天', 'Tomorrow': '明天',
   'Monday': '周一', 'Tuesday': '周二', 'Wednesday': '周三', 'Thursday': '周四', 'Friday': '周五', 'Saturday': '周六', 'Sunday': '周日',
 
@@ -77,6 +80,7 @@ const words = {
   // Player
   'Skip intro': '跳过片头', 'Back 10 seconds': '后退 10 秒', 'Forward 10 seconds': '前进 10 秒', 'Position': '播放进度', 'Mute': '静音', 'Unmute': '取消静音', 'Volume': '音量', 'Full screen': '全屏', 'Leave full screen': '退出全屏',
   'Subtitles': '字幕', 'Quality': '画质', 'Speed': '速度', 'Audio': '音频', 'Subtitle size': '字幕大小', 'Timing': '时间调整', 'Show subtitles earlier': '字幕提前', 'Show subtitles later': '字幕延后', 'In sync': '已同步',
+  'Can’t switch the audio right now': '暂时无法切换音频',
   'Off': '关闭', 'English': '英文', '简体中文': '简体中文', 'Both': '双语', 'English and 简体中文': '英文和简体中文', 'Original': '原声', 'English dub': '英文配音', 'Auto': '自动', 
 
   'Cover built-in subtitles': '遮盖内嵌字幕', 'Adds a black box, remembered for this show': '添加黑色遮盖框，并为本剧记住设置', 'Move or resize the box': '移动或调整遮盖框', 'Drag the box over the old subtitles': '把遮盖框拖到原字幕上', 'Darkness': '深浅', 'Darkness of the box': '遮盖框深浅', 'Resize the box': '调整遮盖框大小', 'Cover box. Arrow keys move it. Shift and arrow keys resize it.': '遮盖框。方向键移动，Shift 加方向键调整大小。',
@@ -107,6 +111,11 @@ const words = {
   'The video sites first, then torrents.': '先用视频网站，没有再用种子。',
   'Only the video sites are used, because torrents are off.': '种子功能已关闭，只会使用视频网站。',
   'Used for magnet links, torrent files and the torrent add-ons.': '用于磁力链接、种子文件和内置种子源。',
+  'Used for magnet links and the torrent add-ons.': '用于磁力链接和内置种子源。',
+  'Direct needs the HYFLIX app. Only the video sites are used here.': '直连需要在 HYFLIX 应用中使用。这里只会使用视频网站。',
+  'Only the video sites are used here, because Direct needs the HYFLIX app.': '直连需要在 HYFLIX 应用中使用，因此这里只会使用视频网站。',
+  'Video sites only, because Direct needs the HYFLIX app.': '直连需要在 HYFLIX 应用中使用，这里只使用视频网站。',
+  'Direct isn’t available in a browser. Choose TorBox to stream torrents here.': '浏览器不支持直连种子，请选择 TorBox 播放种子。',
   'Preferred video site': '首选视频网站', 'Asked first.': '会优先查询。', 'Any': '不限', 'Preferred': '首选',
   'All video sites are off. Torrents are used if they are on.': '所有视频网站都已关闭。若种子已开启，则只用种子。',
   'Luxury': '豪华资源', 'Jisu': '极速资源', 'Liangzi': '量子资源', 'Liangzi 2': '量子采集', 'Feifan': '非凡资源', 'Guangsu': '光速资源', 'Hongniu': '红牛资源', 'Zuida': '最大资源', 'Jinying': '金鹰资源', 'BaoFeng': '暴风资源', 'BDZY': '百度资源', 'Maoyan': '猫眼资源', 'Wujin': '无尽资源',
@@ -114,6 +123,7 @@ const words = {
   'Choosing the best source': '正在选择最佳来源', 'Videos': '视频', 'Video': '视频', 'Paste a full link, starting with https://': '请粘贴完整链接，以 https:// 开头', 'Not in this video': '此视频没有', 'Change video': '更换视频', 'Choose a file': '选择文件', 'Link': '链接', 'Play link': '播放链接', 'Choose another video': '选择其他视频', 'Choose a video for this movie': '为这部电影选择视频', 'Choose a video for this episode': '为这一集选择视频',
   // Torrents, TorBox and downloads
   'Play a file on this device, a direct link, a magnet link or a torrent file.': '播放本设备上的文件、直接链接、磁力链接或种子文件。',
+  'Play a file on this device, a direct link or a magnet link.': '播放本设备上的文件、直接链接或磁力链接。',
   'Download from a direct link, a magnet link or a torrent file.': '从直接链接、磁力链接或种子文件下载。',
   'Choose a torrent file': '选择种子文件',
   'Download link': '下载链接',
@@ -148,11 +158,14 @@ const words = {
   'TorBox couldn’t open this torrent.': 'TorBox 无法打开这个种子。',
   'Can’t reach TorBox. Try again.': '无法连接 TorBox，请重试。',
   'TorBox is still getting this torrent. Try again in a few minutes.': 'TorBox 仍在获取这个种子，请几分钟后重试。',
+  'TorBox needs a paid plan for this.': 'TorBox 需要付费套餐才能使用此功能。',
   'Inside HYFLIX': 'HYFLIX 内部',
   'Save here': '保存到这里', 'Download folder changed': '下载文件夹已更改', 'New downloads go there. The ones you have stay where they are.': '新的下载会保存到那里，已有的下载保持不变。',
   'HYFLIX can’t save there. Choose another folder.': 'HYFLIX 无法保存到那里，请选择其他文件夹。', 'The folder is missing. Connect its drive, then open HYFLIX again.': '找不到文件夹。请连接对应的硬盘，然后重新打开 HYFLIX。',
-  'HYFLIX app': 'HYFLIX 应用', 'For downloads and torrents.': '用于下载和种子播放。', 'Get the app': '获取应用',
-  'Play a file on this device or a direct link.': '播放此设备上的文件或直链。', 'Torrents only play in the HYFLIX app.': '种子只能在 HYFLIX 应用中播放。', 'In a browser, links have to start with https://': '在浏览器中，链接必须以 https:// 开头。',
+  'HYFLIX app': 'HYFLIX 应用', 'For downloads and offline viewing.': '用于下载和离线观看。', 'Get the app': '获取应用',
+  'Play a file on this device or a direct link.': '播放此设备上的文件或直链。', 'In a browser, links have to start with https://': '在浏览器中，链接必须以 https:// 开头。',
+  'Direct torrents only work in the HYFLIX app. Choose TorBox to play torrents here.': '直连种子只能在 HYFLIX 应用中使用。在浏览器中请使用 TorBox 播放种子。',
+  'Torrent files only work in the HYFLIX app. Paste a magnet link instead.': '种子文件只能在 HYFLIX 应用中使用。请改用磁力链接。',
   'Movies and shows you save or watch will appear here.': '你收藏或观看的影视会显示在这里。',
   'From the internet': '来自网络', 'Looking online': '正在网上查找', 'None found online': '网上没有找到', 'Can’t look online right now': '暂时无法上网查找',
 };

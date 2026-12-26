@@ -10,9 +10,12 @@ import 'web/device.dart' if (dart.library.js_interop) 'web/browser.dart';
 
 /// A subtitle, sound or picture track inside a video.
 class Track {
-  const Track(this.id, {this.lang = '', this.title = '', this.height = 0});
+  const Track(this.id, {this.lang = '', this.title = '', this.height = 0, this.main = false});
   final String id, lang, title;
   final int height;
+
+  /// The file asks for this one.
+  final bool main;
 }
 
 /// Plays one video. The player screen makes a new one for each video.
@@ -108,7 +111,7 @@ class _Mpv extends Engine {
       s.width.listen((_) => _shape()),
       s.height.listen((_) => _shape()),
       s.tracks.listen((x) {
-        List<Track> real(List l) => [for (final a in l) if (a.id != 'auto' && a.id != 'no') Track(a.id, lang: a.language ?? '', title: a.title ?? '', height: a is VideoTrack ? a.h ?? 0 : 0)];
+        List<Track> real(List l) => [for (final a in l) if (a.id != 'auto' && a.id != 'no') Track(a.id, lang: a.language ?? '', title: a.title ?? '', main: a.isDefault ?? false, height: a is VideoTrack ? a.h ?? 0 : 0)];
         final v = real([for (final a in x.video) if (a.albumart != true) a]);
         // The lists empty themselves at the end of a video.
         if (v.isEmpty) return;
@@ -249,7 +252,7 @@ class _Mpv extends Engine {
 }
 
 /// The browser's own player. It starts at 0 and knows nothing of subtitle files, so both are done here.
-/// shortcut: one picture and one sound track, hls.js picks the picture size. Offer them when people ask.
+/// shortcut: one picture and one sound track, hls.js picks the picture size. TorBox makes another stream for another sound.
 class _Web extends _Mpv {
   _Web() {
     _on.add(_p.stream.duration.listen((x) {

@@ -3,12 +3,12 @@
 // Add &lang=zh for Chinese titles and descriptions.
 import "@supabase/functions-js/edge-runtime.d.ts";
 import { withSupabase } from "@supabase/server";
-import { type Any, facts, type Filter, good, item, type Lang, mix, queries, REGIONS, today } from "./shape.ts";
+import { type Any, facts, type Filter, good, item, type Lang, mix, queries, REGIONS, soon, today } from "./shape.ts";
 
 const KEY = Deno.env.get("TMDB_API_KEY")!;
 const HOUR = 3600e3;
 /** Raise when answers change, so saved copies of the old ones are not used. */
-const SHAPE = 5;
+const SHAPE = 6;
 
 class Oops extends Error {
   constructor(readonly status: number, message: string) {
@@ -185,6 +185,7 @@ async function title(k: string, lang: Lang) {
     ...base,
     ...facts(d),
     eps,
+    soon: soon(numbers.flatMap((s) => seasons[`season/${s}`]?.episodes ?? [])),
     cast,
     by: movie ? d.credits.crew.filter((c: Any) => c.job === "Director").map((c: Any) => c.name).slice(0, 2) : d.created_by.map((c: Any) => c.name).slice(0, 2),
     langs: d.spoken_languages.map((l: Any) => (lang === "zh-CN" && called("language", l.iso_639_1, lang)) || l.name || l.english_name).slice(0, 3),

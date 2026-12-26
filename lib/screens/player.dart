@@ -10,6 +10,7 @@ import '../engine.dart';
 import '../fetch.dart';
 import '../load.dart';
 import '../room.dart';
+import '../sound.dart';
 import '../source.dart';
 import '../state.dart';
 import '../torrent.dart';
@@ -179,9 +180,9 @@ class _PlayerState extends State<Player> {
     _was.clear();
     _over = false;
     offset = 0;
-    if (video case final v? when kIsWeb && isTorrent(v)) {
-      // Chosen in the app on another device.
-      trouble = torrentsApp;
+    if (video case final v? when kIsWeb && isTorrent(v) && app.torrents != 'TorBox') {
+      // A browser can only play torrents through TorBox.
+      trouble = app.torrents == 'Direct' ? torrentsDirectWeb : torrentsOff;
     } else if (video case final v?) {
       _auto = app.found.containsKey((widget.k, ep));
       isTorrent(v) ? _find(v).ignore() : _start(v);
@@ -223,12 +224,20 @@ class _PlayerState extends State<Player> {
       // Left, or chose something else meanwhile.
       if (stop.on) return f.close();
       _found = f;
+      var url = f.url;
+      final want = _heard;
+      if (f.swap != null && want != null && want.id != '0') {
+        try {
+          url = await f.swap!(want);
+        } catch (_) {} // The first sound is better than nothing.
+        if (stop.on) return f.close();
+      }
       // A whole season in one torrent also covers the other episodes.
       final v = videosIn(f.files);
       for (final e in eps) {
         if (e.n != n && numbered(v, e, title.seasons) != null) app.videos.putIfAbsent((widget.k, e.n), () => src);
       }
-      _start(f.url, slow: true);
+      _start(url, slow: true);
     } catch (e) {
       if (stop.on) return;
       e is Which ? which = e.files : trouble = e is Trouble ? e.text : 'This torrent can’t be opened.';
@@ -334,6 +343,34 @@ class _PlayerState extends State<Player> {
     return x.failed ? 'Can’t look online right now' : 'None found online';
   }
 
+  /// The sound chosen by hand. It stays for the next episodes.
+  Track? _sound;
+  List<Track> get _sounds => _found?.swap != null ? _found!.sounds : engine?.audios ?? const [];
+  Track? get _heard => soundFor(_sounds, picked: _sound, dub: app.audio == 'English dub', home: homeTongues(titleOf(widget.k)));
+
+  Future<void> _hear(Track x) async {
+    final f = _found, e = engine, was = _sound;
+    if (x.id == _heard?.id) return;
+    setState(() => _sound = x);
+    if (f?.swap == null) return _sync();
+    bool gone() => !mounted || _found != f || engine != e || _sound != x;
+    try {
+      final url = await f!.swap!(x);
+      if (gone()) return;
+      _from = _pct;
+      e?.removeListener(_moved);
+      e?.dispose();
+      _net.clear();
+      _was.clear();
+      _start(url, slow: true);
+      setState(() {});
+    } catch (_) {
+      if (gone()) return;
+      setState(() => _sound = was);
+      say('Can’t switch the audio right now');
+    }
+  }
+
   final _was = <String, Object?>{};
 
   /// Passes on whatever changed: choices are kept in the app, the engine only follows.
@@ -358,8 +395,7 @@ class _PlayerState extends State<Player> {
     }
     final picks = switch (app.sub) { 'English' => [?en], '简体中文' => [?cn], 'Both' => {?en, ?cn}.toList(), _ => <Track>[] };
     on('subs', [for (final x in picks) x.id].join(','), () => e.pickSubs(picks.firstOrNull, picks.elementAtOrNull(1)));
-    final dub = app.audio == 'English dub' ? e.audios.where(isEnglish).firstOrNull : null;
-    on('audio', dub?.id, () => e.pickAudio(dub));
+    if (e.audios.length > 1) on('audio', _heard?.id, () => e.pickAudio(_heard));
     final want = const {'4K': 2160, '1080p': 1080, '720p': 720}[app.quality];
     // The sharpest that isn't above what was asked, or the smallest there is.
     final sizes = [...e.pictures]..sort((a, b) => b.height - a.height);
@@ -992,6 +1028,14 @@ class _PlayerState extends State<Player> {
 
   Widget _seg(List<String> l, String v, ValueChanged<String> on) => Seg(l, v, (x) => app.update(() => on(x)), fill: true, r: 11, fs: 14, h: 40);
 
+  /// Tells two of the same language apart, or marks the show's own.
+  String? _soundNote(Track x) {
+    final id = tongueOf(x), title = x.title.trim();
+    final twins = _sounds.where((y) => tongueOf(y) == id).length > 1;
+    if (title.isNotEmpty && (twins || id.isEmpty) && (zh || !RegExp('[\u4e00-\u9fff]').hasMatch(title))) return title;
+    return homeTongues(titleOf(widget.k)).contains(id) ? 'Original' : null;
+  }
+
   Widget _subsMenu() => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
@@ -1021,7 +1065,10 @@ class _PlayerState extends State<Player> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _head2('Audio'),
-                for (final v in const ['Original', 'English dub']) OptionRow(v, v == app.audio, () => app.update(() => app.audio = v), sub: v == 'English dub' && !(engine?.audios ?? const []).any(isEnglish) ? 'Not in this video' : null),
+                for (final (i, x) in _sounds.indexed)
+                  OptionRow(soundName(x, i), x.id == _heard?.id, () => _hear(x).ignore(), sub: _soundNote(x)),
+                if (_sounds.isEmpty)
+                  for (final v in const ['Original', 'English dub']) OptionRow(v, v == app.audio, () => app.update(() => app.audio = v), sub: v == 'English dub' && !(engine?.audios ?? const []).any(isEnglish) ? 'Not in this video' : null),
               ],
             ),
           ),

@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart' hide Title;
+import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter;
+import '../api.dart';
 import '../data.dart';
 import '../shell.dart';
 import '../state.dart';
@@ -11,7 +13,7 @@ String gb(double m) => m >= 1000 ? '${(m / 1000).toStringAsFixed(1)} GB' : '${m.
 /// Space used so far, counting unfinished downloads by how far they are.
 double usedMb() => app.dl.items.fold(0, (n, x) => n + x.mb * x.p / 100);
 
-enum _V { home, list, hist, down, show }
+enum _V { home, list, hist, down, show, folder }
 
 /// What a card needs, whichever shelf it came from.
 class _Card {
@@ -39,16 +41,28 @@ class _LibraryState extends State<Library> {
   bool edit = false, rows = false;
   final sel = <Object>{};
 
+  /// Days from today, chosen in the week above My List.
+  int? day;
+
+  /// Choosing a folder for the selected titles.
+  bool filing = false;
+  final _name = TextEditingController();
+
   @override
   void initState() {
     super.initState();
     if (app.showDownloads.value > 0) v = _V.down;
     app.showDownloads.addListener(_toDownloads);
     app.stepBack[Section.library] = back;
+    app.newFolder.addListener(_toNewFolder);
+    // Asked for before this page was there.
+    WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _toNewFolder() : null);
   }
 
   @override
   void dispose() {
+    _name.dispose();
+    app.newFolder.removeListener(_toNewFolder);
     app.showDownloads.removeListener(_toDownloads);
     app.stepBack.remove(Section.library);
     super.dispose();
@@ -56,34 +70,87 @@ class _LibraryState extends State<Library> {
 
   void _toDownloads() => to(_V.down);
 
+  void _toNewFolder() {
+    final x = app.newFolder.value;
+    if (x == null) return;
+    app.newFolder.value = null;
+    _editFolder('', [x]);
+  }
+
   void to(_V n, [String key = '']) {
     setState(() {
       v = n;
       k = key;
       edit = false;
+      filing = false;
       type = 'All';
+      day = null;
       sel.clear();
     });
     app.update(() => app.hideTabs = false);
+    // A title saved from a shelf hasn't told its dates yet.
+    if (n == _V.list) api.need();
   }
 
   bool back() {
+    if (filing) {
+      setState(() => filing = false);
+      return true;
+    }
     if (edit) {
-      toggleEdit();
+      v == _V.folder ? _leaveFolder() : toggleEdit();
       return true;
     }
     if (v == _V.home) return false;
-    to(v == _V.show ? _V.down : _V.home);
+    to(v == _V.show ? _V.down : v == _V.folder ? _V.list : _V.home);
     return true;
   }
 
   void toggleEdit() {
     setState(() {
       edit = !edit;
+      filing = false;
       sel.clear();
     });
     app.toast.value = null;
     app.update(() => app.hideTabs = edit);
+  }
+
+  // ---------- Folders
+
+  /// Opens the page where a folder gets its name and titles. Without an [id] it makes a new one, starting with [keys].
+  void _editFolder(String id, Iterable<String> keys) {
+    final pre = {...keys};
+    to(_V.folder, id);
+    setState(() {
+      edit = true;
+      _name.text = app.folder(id)?.name ?? '';
+      sel.addAll(pre);
+    });
+    app.toast.value = null;
+    app.update(() => app.hideTabs = true);
+  }
+
+  /// Without keeping what was changed.
+  void _leaveFolder() => k.isEmpty ? to(_V.list) : to(_V.folder, k);
+
+  void _saveFolder() {
+    final name = _name.text.trim();
+    to(_V.folder, app.putFolder(k.isEmpty ? null : k, name.isEmpty ? tr('New folder') : name, [for (final x in app.list) if (sel.contains(x)) x]));
+  }
+
+  void _dropFolder() {
+    final d = app.folder(k);
+    to(_V.list);
+    if (d == null) return;
+    app.dropFolder(d.id);
+    app.say(tx('Deleted ${d.name}', '已删除 ${d.name}'), () => app.putFolder(d.id, d.name, d.keys));
+  }
+
+  void _file(Folder d) {
+    final keys = [for (final x in app.list) if (sel.contains(x)) x];
+    toggleEdit();
+    app.addToFolder(d, keys);
   }
 
   void remove() {
@@ -132,10 +199,23 @@ class _LibraryState extends State<Library> {
     Dl.ready => gb(d.mb),
   };
 
-  List<_Card> get list => [
-    for (final x in app.list)
-      if (type == 'All' || titleOf(x).section == type) _Card(x, titleOf(x).name, facts([if (titleOf(x).isMovie) tr('Movie'), titleOf(x).length]), x, () => openTitle(context, x)),
+  /// Saved, but not in a folder yet.
+  Iterable<String> get _loose => app.list.where((x) => !app.inAnyFolder(x));
+
+  List<_Card> get list => _titles(_loose.where((x) => type == 'All' || titleOf(x).section == type));
+
+  List<_Card> _titles(Iterable<String> keys) => [
+    for (final x in keys)
+      _Card(x, titleOf(x).name, _coming(titleOf(x)) ?? facts([if (titleOf(x).isMovie) tr('Movie'), titleOf(x).length]), x, () => openTitle(context, x)),
   ];
+
+  /// "New Friday", or null for what has no date ahead.
+  static String? _coming(Title t) {
+    final s = nextUp(t);
+    return s == null ? null : _starts(t, s) ? tx('Season ${s.season} starts ${dayOf(s.date)}', '第 ${s.season} 季${dayOf(s.date)}开播') : tx('New ${dayOf(s.date)}', '${dayOf(s.date)}更新');
+  }
+
+  static bool _starts(Title t, Spot s) => s.n == 1 && s.season > 1;
 
   List<_Card> get hist => [
     for (final w in app.hist)
@@ -323,9 +403,15 @@ class _LibraryState extends State<Library> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([app, app.dl]),
     builder: (context, _) {
-      final f = Fit(context), cards = switch (v) { _V.list => list, _V.hist => hist, _V.down => down, _V.show => eps, _ => <_Card>[] };
+      final f = Fit(context);
+      var cards = switch (v) { _V.list => list, _V.hist => hist, _V.down => down, _V.show => eps, _V.folder => _titles(edit ? app.list : app.inFolder(app.folder(k) ?? const Folder('', '', [], 0))), _ => <_Card>[] };
       // The last downloaded episode can be removed elsewhere.
       if (v == _V.show && cards.isEmpty) v = _V.down;
+      // So can a folder, on another device.
+      if (v == _V.folder && !edit && app.folder(k) == null) {
+        v = _V.list;
+        cards = list;
+      }
       return Stack(
         fit: StackFit.expand,
         children: [
@@ -333,9 +419,9 @@ class _LibraryState extends State<Library> {
             _show(f, cards)
           else ...[
             SingleChildScrollView(
-              key: ValueKey(v),
+              key: ValueKey((v, k, v == _V.folder && edit)),
               padding: EdgeInsets.only(top: f.desk ? 108 : f.top + 8, bottom: f.desk ? 72 : 130 + f.pads.bottom),
-              child: v == _V.home ? _home(f) : _page(f, cards),
+              child: v == _V.home ? _home(f) : v == _V.folder ? _folder(f, cards) : _page(f, cards),
             ),
             Align(alignment: Alignment.topCenter, child: SizedBox(height: f.desk ? 108 : f.top + 14, child: Scrim([(0, bg), (.55, bg), (1, shade(0))], down: true))),
           ],
@@ -353,7 +439,7 @@ class _LibraryState extends State<Library> {
         Padding(padding: EdgeInsets.symmetric(horizontal: f.x), child: h1('Library', f.pick(30, 38, 36))),
         if (!any) _empty(f, 'plus', 'Your library starts here', kIsWeb ? 'Movies and shows you save or watch will appear here.' : 'Movies and shows you save, download or watch will appear here.', 'Find something to watch'),
         if (app.dl.items.isNotEmpty) Shelf('Downloads', mt: p ? 14 : 20, onTitle: () => to(_V.down), [for (final c in down) _card(c, p ? 250 : 340, p ? 141 : 191, p ? 15 : 16)]),
-        if (app.list.isNotEmpty) Shelf('My List', mt: p ? 24 : 32, onTitle: () => to(_V.list), [for (final c in list) _card(c, p ? 128 : 184, p ? 190 : 272, p ? 14 : 15)]),
+        if (app.list.isNotEmpty) Shelf('My List', mt: p ? 24 : 32, onTitle: () => to(_V.list), [for (final c in _titles(app.list)) _card(c, p ? 128 : 184, p ? 190 : 272, p ? 14 : 15)]),
         if (app.hist.isNotEmpty) Shelf(tx('History', '观看记录'), mt: p ? 24 : 36, onTitle: () => to(_V.hist), [for (final c in hist) _card(c, p ? 220 : 300, p ? 124 : 169, p ? 14 : 15)]),
       ],
     );
@@ -375,7 +461,7 @@ class _LibraryState extends State<Library> {
               children: [
                 Expanded(child: h1(name, f.pick(30, 38, 36))),
                 if (!p && note != null) Padding(padding: const EdgeInsets.only(right: 20), child: note),
-                if (has) ...[
+                if (has && (v != _V.list || _loose.isNotEmpty)) ...[
                   Round(rows ? 'tiles' : 'rows', rows ? 'View as grid' : 'View as list', () => setState(() => rows = !rows), look: Look.grey, s: 44),
                   const SizedBox(width: 8),
                   Btn(edit ? 'Done' : 'Edit', h: 44, onTap: toggleEdit),
@@ -392,7 +478,8 @@ class _LibraryState extends State<Library> {
                 ? _empty(f, 'clock', 'Nothing watched yet', 'What you watch appears here, so you can pick up where you left off.', 'Find something to watch')
                 : _empty(f, 'down', 'No downloads yet', 'Download a movie or episode to watch it without internet.', 'Find something to download')
           else ...[
-            if (v == _V.list)
+            if (v == _V.list) ...[..._week(f), ..._folders(f)],
+            if (v == _V.list && _loose.isNotEmpty)
               Padding(
                 padding: EdgeInsets.only(bottom: p ? 16 : 22),
                 child: Chips(
@@ -406,7 +493,7 @@ class _LibraryState extends State<Library> {
                 ),
               ),
             if (cards.isEmpty)
-              const Padding(padding: EdgeInsets.symmetric(vertical: 60), child: T('Nothing of this type in My List.', z: 17, c: mute, a: TextAlign.center))
+              Padding(padding: const EdgeInsets.symmetric(vertical: 60), child: T(v == _V.list && _loose.isEmpty ? 'Everything you saved is in a folder.' : 'Nothing of this type in My List.', z: 17, c: mute, a: TextAlign.center))
             else if (rows)
               for (final c in cards) _row(c, f)
             else
@@ -423,6 +510,208 @@ class _LibraryState extends State<Library> {
       ),
     );
   }
+
+  /// The next seven days of everything in My List, then what comes back later. Nothing when no dates are known.
+  List<Widget> _week(Fit f) {
+    final p = f.phone, days = [for (var i = 0; i < 7; i++) airingOn(app.list, i)], first = days.indexWhere((d) => d.isNotEmpty);
+    final later = [
+      for (final k in app.list)
+        if (nextUp(titleOf(k)) case final s? when daysTo(s.date) > 6) (titleOf(k), s),
+    ]..sort((a, b) => a.$2.date.compareTo(b.$2.date));
+    if (first < 0 && later.isEmpty) return const [];
+    final on = day ?? first, now = DateTime.now(), swipe = f.w < 1000;
+    final w = swipe ? (p ? 112.0 : 132.0) : (f.w - 2 * f.x - 60) / 7;
+    Widget cell(int i) => _Day(DateTime(now.year, now.month, now.day + i), days[i], room: w - 20, today: i == 0, on: i == on, () => setState(() => day = i));
+    return [
+      // Editing is about the titles below.
+      ExcludeFocus(
+        excluding: edit,
+        child: IgnorePointer(
+          ignoring: edit,
+          child: AnimatedOpacity(
+            opacity: edit ? .35 : 1,
+            duration: ms(context, 200),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                h2('New Episodes', f.pick(20, 26, 24)),
+                SizedBox(height: p ? 10 : 14),
+                if (first >= 0) ...[
+                  if (swipe)
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      clipBehavior: Clip.none,
+                      child: IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 6, children: [for (var i = 0; i < 7; i++) SizedBox(width: w, child: cell(i))])),
+                    )
+                  else
+                    IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 10, children: [for (var i = 0; i < 7; i++) Expanded(child: cell(i))])),
+                  const SizedBox(height: 16),
+                  AnimatedSwitcher(
+                    duration: ms(context, 200),
+                    layoutBuilder: (now, _) => Align(alignment: Alignment.topLeft, child: now),
+                    child: Wrap(
+                      key: ValueKey(on),
+                      spacing: 32,
+                      runSpacing: 12,
+                      children: [
+                        if (days[on].isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 25), child: T('No new episodes on this day.', z: 16, c: mute)),
+                        for (final (t, l) in days[on]) _airing(t, l, p),
+                      ],
+                    ),
+                  ),
+                ],
+                if (later.isNotEmpty) ...[
+                  if (first >= 0) Padding(padding: const EdgeInsets.only(top: 18, bottom: 8), child: SizedBox(height: 1, child: ColoredBox(color: wash(.12)))),
+                  // shortcut: the six soonest, the rest still show their date on their own card.
+                  Wrap(
+                    spacing: 28,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      const T('Later', c: mute),
+                      for (final (t, s) in later.take(6))
+                        Tap(
+                          label: '${t.name}, ${_coming(t)}',
+                          onTap: () => openTitle(context, t.k),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 44),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              spacing: 8,
+                              children: [Flexible(child: T(t.name, raw: true, w: 600, lines: 1)), T(_starts(t, s) ? facts([tx('Season ${s.season}', '第 ${s.season} 季'), dayOf(s.date)]) : dayOf(s.date), raw: true, c: mute)],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+                SizedBox(height: p ? 28 : 40),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ];
+  }
+
+  /// The folders, and the line above everything that is saved.
+  List<Widget> _folders(Fit f) {
+    final p = f.phone, fs = f.pick(20.0, 26.0, 24.0), make = Btn('New folder', icon: 'plus', h: 44, onTap: () => _editFolder('', const []));
+    Widget head(String t, [Widget? end]) => ConstrainedBox(constraints: const BoxConstraints(minHeight: 44), child: Row(children: [Expanded(child: h2(t, fs)), if (!edit) ?end]));
+    return [
+      if (app.folders.isNotEmpty && !edit) ...[
+        head('Folders', make),
+        const SizedBox(height: 14),
+        Cells(target: f.pick(168, 270, 220), gap: f.pick(12, 24, 20), rowGap: p ? 18 : 26, items: app.folders.length, cell: (i, w) => _folderCard(app.folders[i], w, p)),
+        SizedBox(height: p ? 28 : 40),
+      ],
+      head('Saved', app.folders.isEmpty ? make : null),
+      const SizedBox(height: 12),
+    ];
+  }
+
+  Widget _folderCard(Folder d, double w, bool p) {
+    final keys = app.inFolder(d), count = _count(keys.length);
+    return Tap(
+      r: 14,
+      lift: true,
+      ringH: w * .6,
+      label: '${d.name}, $count',
+      onTap: () => to(_V.folder, d.id),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          frame(
+            keys.isEmpty
+                ? const ColoredBox(color: Color(0xff1b1c22), child: Center(child: Ic('folder', size: 34, stroke: 1.5, color: mute)))
+                : Row(spacing: 2, children: [for (final x in keys.take(3)) Expanded(child: Art(x, tall: keys.length > 1))]),
+            w * .6,
+            w: w,
+          ),
+          const SizedBox(height: 10),
+          T(d.name, raw: true, z: p ? 14 : 16, w: 600, lines: 1, h: 1.3),
+          const SizedBox(height: 2),
+          T(count, raw: true, z: p ? 13 : 14, c: mute),
+        ],
+      ),
+    );
+  }
+
+  static String _count(int n) => tx('$n ${n == 1 ? 'title' : 'titles'}', '$n 部');
+
+  /// One folder. While editing, all of My List is there to choose from.
+  Widget _folder(Fit f, List<_Card> cards) {
+    final p = f.phone, d = app.folder(k);
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: f.x),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(alignment: Alignment.centerLeft, child: Transform.translate(offset: const Offset(-6, 0), child: backTo('My List', () => to(_V.list)))),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 60),
+            child: Row(
+              children: [
+                Expanded(
+                  child: edit
+                      ? Align(
+                          alignment: Alignment.centerLeft,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 480),
+                            child: Field(null, name: 'Folder name', hint: k.isEmpty ? 'New folder' : 'Folder name', ctrl: _name, focus: k.isEmpty, fs: p ? 18 : 22, w: 600, formats: [LengthLimitingTextInputFormatter(40)], onSubmit: (_) => _saveFolder()),
+                          ),
+                        )
+                      : Semantics(header: true, child: T(d?.name ?? '', raw: true, z: f.pick(30, 38, 36), w: 700, ls: -.025, h: 1.08, lines: 2)),
+                ),
+                const SizedBox(width: 12),
+                if (edit) ...[
+                  Btn('Cancel', h: 44, px: p ? 14 : null, onTap: _leaveFolder),
+                  const SizedBox(width: 8),
+                  Btn('Done', h: 44, px: p ? 14 : null, look: Look.white, onTap: _saveFolder),
+                ] else
+                  Btn('Edit', h: 44, label: 'Edit folder', onTap: () => _editFolder(k, app.inFolder(d!))),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          T(edit ? 'Choose what goes in it' : _count(cards.length), c: mute),
+          SizedBox(height: p ? 16 : 22),
+          if (cards.isEmpty)
+            Padding(padding: const EdgeInsets.symmetric(vertical: 60), child: T(edit ? 'Your list is empty' : 'Nothing in this folder yet. Press Edit to choose titles.', z: 17, c: mute, h: 1.5, a: TextAlign.center))
+          else
+            Cells(
+              target: f.pick(108, 207, 160),
+              min: 3,
+              gap: f.pick(12, 24, 20),
+              rowGap: p ? 20 : 32,
+              items: cards.length,
+              cell: (i, w) => _card(cards[i], w, w * 1.5, p ? 14 : 16, picking: edit),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _airing(Title t, List<Spot> l, bool p) => Tap(
+    r: 12,
+    label: '${t.name}, ${_when(t, l)}',
+    onTap: () => openTitle(context, t.k),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        frame(Art(t.k), 72, w: 128, r: 10),
+        const SizedBox(width: 14),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: p ? 180 : 260),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [T(t.name, raw: true, z: 16, w: 600, lines: 1, h: 1.3), const SizedBox(height: 3), T(_when(t, l), raw: true, z: 14, c: mute, h: 1.4, lines: 2)],
+          ),
+        ),
+      ],
+    ),
+  );
+
+  static String _when(Title t, List<Spot> l) => facts([l.length == 1 ? spotName(t, l.first) : tx('${l.length} new episodes', '${l.length} 集更新'), dayOf(l.first.date)]);
 
   /// A downloaded show, full screen.
   Widget _show(Fit f, List<_Card> cards) {
@@ -479,6 +768,25 @@ class _LibraryState extends State<Library> {
     );
   }
 
+  /// The bar while choosing a folder.
+  List<Widget> _where(Fit f) => [
+    Flexible(
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          spacing: 8,
+          children: [
+            const T('Add to folder', w: 600),
+            const SizedBox(width: 2),
+            for (final d in app.folders) Btn(d.name, h: 44, onTap: () => _file(d)),
+            Btn('New folder', icon: 'plus', h: 44, onTap: () => _editFolder('', sel.cast<String>())),
+          ],
+        ),
+      ),
+    ),
+    Btn('', icon: 'x', label: 'Back', h: 44, onTap: () => setState(() => filing = false)),
+  ];
+
   Widget _editBar(Fit f, List<_Card> cards) {
     final n = sel.length, all = n > 0 && n == cards.length;
     return Positioned(
@@ -494,7 +802,7 @@ class _LibraryState extends State<Library> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               spacing: f.phone ? 6 : 10,
-              children: [
+              children: filing ? _where(f) : [
                 Flexible(child: Semantics(liveRegion: true, child: T(n > 0 ? tx('$n selected', '已选择 $n 项') : v == _V.show ? 'Select episodes' : 'Select titles', w: 600, lines: 1))),
                 Btn(
                   all ? 'Select none' : 'Select all',
@@ -505,6 +813,8 @@ class _LibraryState extends State<Library> {
                     if (!all) sel.addAll(cards.map((c) => c.id));
                   }),
                 ),
+                if (v == _V.list) Btn('', icon: 'folder', label: 'Add to folder', h: 44, dim: n == 0, onTap: n == 0 ? null : () => app.folders.isEmpty ? _editFolder('', sel.cast<String>()) : setState(() => filing = true)),
+                if (v == _V.folder) ...[if (k.isNotEmpty) Btn('Delete folder', h: 44, px: f.phone ? 14 : 18, onTap: _dropFolder)] else
                 Btn(v == _V.hist && all ? 'Clear history' : v == _V.list || v == _V.hist ? 'Remove' : 'Delete', look: Look.white, h: 44, dim: n == 0, onTap: n == 0 ? null : remove),
               ],
             ),
@@ -531,4 +841,74 @@ class _Dial extends CustomPainter {
 
   @override
   bool shouldRepaint(_Dial o) => o.p != p;
+}
+
+/// One day of the week: its date, and the posters of what is new.
+class _Day extends StatelessWidget {
+  const _Day(this.date, this.items, this.onTap, {required this.room, required this.today, required this.on});
+  final DateTime date;
+
+  /// How wide the pictures can be.
+  final double room;
+  final List<(Title, List<Spot>)> items;
+  final VoidCallback onTap;
+  final bool today, on;
+
+  /// The posters of a day with several titles, as one picture. Two stand side by side, three are one beside two, more make a square.
+  Widget _collage() {
+    Widget art(int i) => Expanded(child: Art(items[i].$1.k, tall: true));
+    Widget pair(Widget a, Widget b) => Expanded(child: Column(spacing: 2, children: [a, b]));
+    final more = items.length - 4;
+    final last = more < 1
+        ? null
+        : Expanded(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [Art(items[3].$1.k, tall: true), const ColoredBox(color: Color(0x99000000)), Center(child: T('+${more + 1}', raw: true, z: 18, w: 700))],
+            ),
+          );
+    return Row(
+      spacing: 2,
+      children: switch (items.length) {
+        2 => [art(0), art(1)],
+        3 => [art(0), pair(art(1), art(2))],
+        _ => [pair(art(0), art(2)), pair(art(1), last ?? art(3))],
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = today ? tr('Today') : dayShort(date), lead = items.firstOrNull, h = math.min(128, room) * 1.5;
+    return Tap(
+      r: 16,
+      on: on,
+      label: facts(['$name ${date.day}', if (lead == null) tr('No new episodes on this day.') else for (final (t, _) in items) t.name]),
+      onTap: onTap,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 150),
+        padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
+        decoration: BoxDecoration(color: wash(on ? .12 : 0), borderRadius: BorderRadius.circular(16)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            T(name, raw: true, z: 14, w: 600, c: today || on ? white : mute),
+            T('${date.day}', raw: true, z: 24, w: 700, ls: -.02, h: 1.2, c: lead == null && !on ? mute : white),
+            if (lead != null) ...[
+              const SizedBox(height: 10),
+              items.length == 1 ? frame(Art(lead.$1.k, tall: true), h, w: h / 1.5, r: 10) : frame(_collage(), h, w: math.min(room, h), r: 10),
+              const SizedBox(height: 8),
+              T(
+                items.length > 1 ? tx('${items.length} shows', '${items.length} 部更新') : lead.$2.length > 1 ? episodes(lead.$2.length) : spotName(lead.$1, lead.$2.first),
+                raw: true,
+                z: 13,
+                c: on ? soft : mute,
+                lines: 1,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }
