@@ -6,7 +6,7 @@ import 'package:hyflix/words.dart';
 const _keep = {
   'HYFLIX', 'TorBox', 'Hana Lin', 'Inter', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Malgun Gothic', 'Yu Gothic', //
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'A-Z',
-  'KEYFORMAT="identity"',
+  'KEYFORMAT="identity"', 'vietnamese|tiếng việt|越南语',
   // The pretend subtitles.
   'That lantern was lit for me.',
 };

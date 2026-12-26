@@ -49,6 +49,10 @@ export const good = (x: Any) => x.poster_path && x.backdrop_path && !x.adult && 
 
 const spot = (e: Any) => e ? { s: e.season_number, n: e.episode_number, date: e.air_date ?? "" } : null;
 
+/** What airs next, from the seasons' own pages. Starts a day early, since it can still be yesterday where the person is. */
+export const soon = (eps: Any[]) =>
+  eps.filter((e) => e.air_date && e.air_date >= today(-1)).map(spot).sort((a, b) => a!.date.localeCompare(b!.date)).slice(0, 40);
+
 /** The parts only a details call knows: length, and which episode is out. */
 export function facts(d: Any) {
   const seasons = (d.seasons ?? []).filter((s: Any) => s.season_number > 0 && s.episode_count > 0);

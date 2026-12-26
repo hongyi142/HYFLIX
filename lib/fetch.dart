@@ -27,13 +27,15 @@ class _Again implements Exception {
 
 /// Ends a job from outside. Closing the connection wakes it up at once.
 class Stop {
-  final client = HttpClient()
+  /// A browser has no HttpClient, so it is only made when something asks for it.
+  HttpClient? _client;
+  HttpClient get client => _client ??= (HttpClient()
     ..connectionTimeout = const Duration(seconds: 15)
-    ..idleTimeout = const Duration(seconds: 15);
+    ..idleTimeout = const Duration(seconds: 15));
   bool on = false;
   void call() {
     on = true;
-    client.close(force: true);
+    _client?.close(force: true);
   }
 
   void check() => on ? throw const Trouble('') : null;
@@ -54,13 +56,21 @@ String? wrongWith(String text) {
   } else if (u == null || !(u.isScheme('https') || u.isScheme('http')) || u.host.isEmpty) {
     return 'Paste a full link, starting with https://';
   }
-  if (kIsWeb && isTorrent(text)) return torrentsApp;
+  if (kIsWeb && isTorrent(text)) {
+    if (app.torrents == 'Off') return torrentsOff;
+    if (app.torrents == 'Direct') return torrentsDirectWeb;
+    // TorBox in a browser takes magnet links; torrent files are added from the app.
+    if (!text.startsWith('magnet:')) return torrentFileWeb;
+    return null;
+  }
   // Browsers block these without a word.
   if (kIsWeb && u.isScheme('http') && Uri.base.isScheme('https')) return 'In a browser, links have to start with https://';
   return isTorrent(text) && app.torrents == 'Off' ? torrentsOff : null;
 }
 
-const torrentsApp = 'Torrents only play in the HYFLIX app.';
+const torrentsDirectWeb = 'Direct torrents only work in the HYFLIX app. Choose TorBox to play torrents here.';
+
+const torrentFileWeb = 'Torrent files only work in the HYFLIX app. Paste a magnet link instead.';
 
 const torrentsOff = 'Torrents are off. Turn them on in Settings, Sources.';
 
@@ -109,7 +119,10 @@ Future<String> _fetch(Download d, Directory dir, void Function() moved, Stop sto
   await dir.create(recursive: true);
   if (!isTorrent(d.src)) return fetchLink(Uri.parse(d.src), dir, d, moved, stop);
   if (app.torrents == 'Off') throw const Trouble(torrentsOff);
-  if (app.torrents == 'Direct') return direct.save(d, dir, moved, stop);
+  if (app.torrents == 'Direct') {
+    if (kIsWeb) throw const Trouble(torrentsDirectWeb);
+    return direct.save(d, dir, moved, stop);
+  }
   d.note = 'TorBox is getting this file ready';
   moved();
   final url = await TorBox(app.torboxKey, stop).link(d.src, d.k, d.ep, d.part, patience: const Duration(hours: 6));

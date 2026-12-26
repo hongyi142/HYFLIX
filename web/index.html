@@ -34,6 +34,18 @@
     const slow = setTimeout(() => late("Still loading. The first visit takes the longest.", "仍在加载，第一次打开会慢一些。"), 8000);
     addEventListener("flutter-first-frame", () => { clearTimeout(slow); document.getElementById("wait").remove(); });
   </script>
+  <script>
+    // Chrome says it can play HLS by itself, so media_kit leaves hls.js aside and the video never starts.
+    // When hls.js is loaded (media_kit brings it), let hls.js handle these playlists instead.
+    (function () {
+      const original = HTMLVideoElement.prototype.canPlayType;
+      HTMLVideoElement.prototype.canPlayType = function (type) {
+        const t = String(type || "").toLowerCase();
+        if ((t === "application/vnd.apple.mpegurl" || t === "application/x-mpegurl") && window.Hls && Hls.isSupported && Hls.isSupported()) return "";
+        return original.call(this, type);
+      };
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async onerror="clearTimeout(slow); late('HYFLIX couldn’t load. Check your connection, then reload the page.', 'HYFLIX 无法加载，请检查网络后刷新页面。')"></script>
 </body>
 </html>

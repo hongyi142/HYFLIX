@@ -1,5 +1,5 @@
 import { test } from "node:test";
-import { good, item, mix, queries } from "./shape.ts";
+import { good, item, mix, queries, soon, today } from "./shape.ts";
 
 const same = (a: unknown, b: unknown) => {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${JSON.stringify(a)} is not ${JSON.stringify(b)}`);
@@ -25,4 +25,9 @@ test("filters", () => {
 test("lists", () => {
   same(mix([{ k: "a" }, { k: "b" }], [{ k: "b" }, { k: "c" }]).map((x) => x.k), ["a", "b", "c"]);
   same(!!good({ poster_path: "p", backdrop_path: "b", release_date: "2999-01-01" }), false);
+});
+
+test("lists what airs from yesterday on, soonest first", () => {
+  const ep = (n: number, days: number | null) => ({ season_number: 1, episode_number: n, air_date: days === null ? null : today(days) });
+  same(soon([ep(1, -9), ep(4, 7), ep(2, -1), ep(3, 0), ep(5, null)]).map((e) => e!.n), [2, 3, 4]);
 });

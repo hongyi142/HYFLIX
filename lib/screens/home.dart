@@ -125,7 +125,7 @@ class _DeskHeroState extends State<_DeskHero> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          for (final x in widget.keys) AnimatedOpacity(opacity: x == k ? 1 : 0, duration: ms(context, 450), child: Art(x, pos: Alignment.center, big: true)),
+          for (final x in widget.keys) Positioned(key: ValueKey(x), left: 0, right: 0, top: 0, bottom: 2, child: AnimatedOpacity(opacity: x == k ? 1 : 0, duration: ms(context, 450), child: Art(x, pos: Alignment.center, big: true))),
           const Scrim([(0, Color(0xd605060a)), (.36, Color(0x8005060a)), (.62, Color(0x0005060a))], across: true),
           Scrim([(.0, bg), (.03, bg), (.27, shade(.74)), (.54, shade(0))]),
           Positioned(
@@ -217,7 +217,7 @@ class _TouchHero extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Art(k, big: true),
+            Positioned(left: 0, right: 0, top: 0, bottom: 2, child: Art(k, big: true)),
             Scrim([(0, bg), (.02, bg), (.3, shade(.76)), (.6, shade(0))]),
             Positioned(
               left: f.x,

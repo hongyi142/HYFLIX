@@ -528,6 +528,13 @@
       "verify_jwt": false,
       "import_map": "./functions/delete-account/deno.json",
       "entrypoint": "./functions/delete-account/index.ts"
+    },
+    // Checks who is calling by itself, and keeps the person's TorBox key on this side.
+    "torbox": {
+      "enabled": true,
+      "verify_jwt": false,
+      "import_map": "./functions/torbox/deno.json",
+      "entrypoint": "./functions/torbox/index.ts"
     }
   }
 }

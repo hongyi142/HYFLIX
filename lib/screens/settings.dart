@@ -353,7 +353,7 @@ class _SettingsState extends State<Settings> {
             : _row(f, 'Password', null, Btn('Change', h: 44, label: 'Change password', onTap: () => open('pass'))),
       ]),
       if (f.desk) _group([_row(f, 'Watch party', 'Got a code from a friend? Join them here.', Btn('Enter code', h: 44, onTap: () => goTo(context, Section.party)))]),
-      if (kIsWeb) _group([_row(f, 'HYFLIX app', 'For downloads and torrents.', Btn('Get the app', h: 44, onTap: () => launchUrl(Uri.base.resolve('/download/'), webOnlyWindowName: '_self')))]),
+      if (kIsWeb) _group([_row(f, 'HYFLIX app', 'For downloads and offline viewing.', Btn('Get the app', h: 44, onTap: () => launchUrl(Uri.base.resolve('/download/'), webOnlyWindowName: '_self')))]),
       Padding(padding: const EdgeInsets.only(top: 20), child: Align(alignment: Alignment.centerLeft, child: Btn('Sign out', onTap: account.signOut))),
       _group([
         edit == 'gone'
