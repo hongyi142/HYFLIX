@@ -313,17 +313,37 @@ class Glass extends StatelessWidget {
       ),
       child: child,
     );
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(r),
-        boxShadow: [BoxShadow(color: Color.fromRGBO(0, 0, 0, heavy ? .5 : .32), blurRadius: heavy ? 60 : 34, offset: Offset(0, heavy ? 24 : 12), blurStyle: BlurStyle.outer)],
-      ),
+    return CustomPaint(
+      painter: _Under(r, BoxShadow(color: Color.fromRGBO(0, 0, 0, heavy ? .5 : .32), blurRadius: heavy ? 60 : 34, offset: Offset(0, heavy ? 24 : 12))),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(r),
         child: solid ? body : BackdropFilter(filter: ImageFilter.blur(sigmaX: heavy ? 18 : 14, sigmaY: heavy ? 18 : 14), child: body),
       ),
     );
   }
+}
+
+/// A shadow around glass but not behind it, where it would show through.
+/// BlurStyle.outer can't do this: it cuts the hole where the shadow is, not where the glass is.
+class _Under extends CustomPainter {
+  const _Under(this.r, this.shadow);
+  final double r;
+  final BoxShadow shadow;
+  @override
+  void paint(Canvas c, Size s) {
+    final glass = RRect.fromRectAndRadius(Offset.zero & s, Radius.circular(r));
+    c
+      ..save()
+      ..clipPath(Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRect((Offset.zero & s).inflate(shadow.blurRadius * 2 + shadow.offset.dy))
+        ..addRRect(glass))
+      ..drawRRect(glass.shift(shadow.offset), shadow.toPaint())
+      ..restore();
+  }
+
+  @override
+  bool shouldRepaint(_Under o) => o.r != r || o.shadow != shadow;
 }
 
 enum Look { white, grey, glass, bare, red }
