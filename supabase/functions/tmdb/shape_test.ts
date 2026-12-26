@@ -1,0 +1,28 @@
+import { test } from "node:test";
+import { good, item, mix, queries } from "./shape.ts";
+
+const same = (a: unknown, b: unknown) => {
+  if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${JSON.stringify(a)} is not ${JSON.stringify(b)}`);
+};
+const f = { type: "All", genre: "All", region: "All", year: "All", sort: "Popular" };
+
+test("kinds", () => {
+  const kind = (x: object) => item({ id: 1, ...x }).kind;
+  same(kind({ title: "a", genre_ids: [16], original_language: "ja" }), "movie");
+  same(kind({ name: "a", genre_ids: [16], original_language: "ja" }), "anime");
+  same(kind({ name: "a", genre_ids: [16], original_language: "zh" }), "donghua");
+  same(kind({ name: "a", genre_ids: [18], original_language: "zh" }), "show");
+});
+
+test("filters", () => {
+  same(queries(f).map((x) => x.media), ["movie", "tv"]);
+  const [d] = queries({ ...f, type: "Donghua", genre: "Fantasy" });
+  same([d.q.with_genres, d.q.with_original_language], ["16,10765", "zh"]);
+  const [s] = queries({ ...f, type: "Shows", genre: "Romance", region: "South Korea", year: "Earlier" });
+  same([s.q.with_keywords, s.q.with_origin_country, s.q["first_air_date.lte"]], ["9840", "KR", "2009-12-31"]);
+});
+
+test("lists", () => {
+  same(mix([{ k: "a" }, { k: "b" }], [{ k: "b" }, { k: "c" }]).map((x) => x.k), ["a", "b", "c"]);
+  same(!!good({ poster_path: "p", backdrop_path: "b", release_date: "2999-01-01" }), false);
+});

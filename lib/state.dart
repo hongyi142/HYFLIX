@@ -1,0 +1,557 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+import 'api.dart';
+import 'data.dart';
+import 'fetch.dart';
+import 'room.dart';
+import 'words.dart';
+
+enum Section { home, movies, shows, anime, library, party, search, settings }
+
+class Watch {
+  Watch(this.k, this.ep, this.p, this.at);
+  final String k;
+  final int ep; // 0 for a movie
+  final double p; // 0 to 100
+  final DateTime at;
+  String get when => dayOf(at);
+  bool get done => p >= 97;
+}
+
+enum Dl { downloading, checking, waiting, paused, failed, ready }
+
+class Download {
+  Download(this.k, this.ep, this.mb, this.p, this.st, {this.src = '', this.part, this.path = '', this.note = ''});
+
+  /// Places are kept from the video folder, which can move between app updates on phones.
+  Download.from(Json j, String folder) : this(j['k'], j['ep'], j['mb'], j['p'], Dl.values.byName(j['st']), src: j['src'], part: j['part'], path: j['path'] == '' ? '' : '$folder/${j['path']}', note: j['note']);
+  Json json(String folder) => {'k': k, 'ep': ep, 'mb': mb, 'p': p, 'st': (st == Dl.checking ? Dl.waiting : st).name, 'src': src, 'part': part, 'path': path.isEmpty ? '' : path.substring(folder.length + 1), 'note': note};
+
+  final String k;
+  final int ep;
+
+  /// The link or torrent it comes from, and which of the torrent's files.
+  final String src;
+  String? part;
+
+  /// Megabytes in all, 0 until known. [path] is the file to play once it's ready.
+  double mb, p;
+  String path;
+
+  /// What is going on, or why it stopped.
+  String note;
+  Dl st;
+  bool get active => st == Dl.downloading || st == Dl.waiting || st == Dl.checking;
+}
+
+/// Something said in a party. Without [who] it is a notice.
+class Line {
+  const Line(this.who, this.text, {this.me = false});
+  final String who, text;
+  final bool me;
+}
+
+class Party {
+  Party(this.k, this.ep, {required this.host, required this.code, this.hostName = ''});
+  final String k, code, hostName;
+  int ep;
+  final bool host;
+
+  /// Everyone else who is there, the host first, and whether playback has started.
+  List<String> people = [];
+  bool live = false;
+  final said = <Line>[];
+}
+
+/// Black box over subtitles that are part of the picture. Percent of the video,
+/// so it lands in the same place at any window size.
+class CoverBox {
+  CoverBox({this.on = false});
+  bool on;
+  double w = 52, h = 13, y = 6, dark = 100;
+
+  /// Differs from what a show starts with when boxes are [usual]ly on or off.
+  bool changed(bool usual) => on != usual || w != 52 || h != 13 || y != 6 || dark != 100;
+}
+
+class Toast {
+  Toast(this.text, [this.undo]);
+  final String text;
+  final VoidCallback? undo;
+}
+
+/// Download queue: one at a time, the rest wait their turn. Kept in a file, so it survives closing the app.
+class Downloads extends ChangeNotifier {
+  List<Download> items = [];
+
+  /// The one running, and the end of the last one, so two never write the same files.
+  (Download, Stop)? _job;
+  Future<void> _last = Future.value();
+
+  /// Null in tests and when signed out: nothing is written to disk.
+  Directory? _home;
+  final _bin = <String>{};
+  Timer? _save;
+  int _turn = 0;
+
+  /// Where videos are kept, empty until known.
+  String get folder => _home?.path ?? '';
+
+  /// Megabytes left on this device. Null when it can't be told.
+  double? free;
+
+  void _next() {
+    final j = _job;
+    if (j != null && (j.$1.st != Dl.downloading && j.$1.st != Dl.checking || !items.contains(j.$1))) {
+      j.$2();
+      _job = null;
+    }
+    if (_job == null) {
+      final x = items.where((x) => x.st == Dl.downloading).firstOrNull ?? items.where((x) => x.st == Dl.waiting).firstOrNull;
+      if (x != null) {
+        x.st = Dl.downloading;
+        final stop = Stop();
+        _job = (x, stop);
+        _last = _last.then((_) => _run(x, stop));
+      }
+    }
+    _keep();
+    notifyListeners();
+  }
+
+  String _dir(Download d) => '$folder/${d.k}-${d.ep}';
+
+  Future<void> _run(Download d, Stop stop) async {
+    if (stop.on) return;
+    try {
+      final path = await fetch(d, Directory(_dir(d)), () => stop.on ? null : notifyListeners(), stop);
+      if (stop.on) return;
+      d.st = Dl.checking;
+      notifyListeners();
+      if (_home != null && !await File(path).exists()) throw const Trouble('The file is missing. Try again.');
+      d
+        ..path = path
+        ..p = 100
+        ..note = ''
+        ..st = Dl.ready;
+      _space().ignore();
+    } catch (e) {
+      // Paused or deleted, which already shows.
+      if (stop.on) return;
+      d
+        ..st = Dl.failed
+        ..note = e is Trouble ? e.text : e is Which ? 'Choose the right file in the player first.' : 'Something went wrong. Try again.';
+    } finally {
+      stop.client.close(force: true);
+      if (_job?.$2 == stop) {
+        _job = null;
+        _next();
+      }
+    }
+  }
+
+  void set(List<Download> v) {
+    items = v;
+    _next();
+  }
+
+  Download? of(String k, int ep) => items.where((x) => x.k == k && x.ep == ep).firstOrNull;
+  Download? ready(String k, int ep) => items.where((x) => x.k == k && x.ep == ep && x.st == Dl.ready && x.path.isNotEmpty).firstOrNull;
+
+  void add(String k, int ep, String src, [String? part]) {
+    if (of(k, ep) != null) return;
+    items = [...items, Download(k, ep, 0, 0, Dl.waiting, src: src, part: part)];
+    _next();
+  }
+
+  /// Pauses the given downloads if any is running, otherwise resumes them.
+  void press(List<Download> mine) {
+    final run = mine.any((x) => x.st == Dl.downloading || x.st == Dl.waiting);
+    for (final x in mine) {
+      if (run && (x.st == Dl.downloading || x.st == Dl.waiting)) x.st = Dl.paused;
+      if (!run && (x.st == Dl.paused || x.st == Dl.failed)) {
+        x
+          ..st = Dl.waiting
+          ..note = '';
+      }
+    }
+    _next();
+  }
+
+  /// Takes [gone] away. The files go once Undo has passed, or at the next start.
+  void remove(List<Download> gone) {
+    _bin.addAll(gone.map(_dir));
+    set([for (final x in items) if (!gone.contains(x)) x]);
+    if (_home != null) Timer(const Duration(seconds: 10), _empty);
+  }
+
+  Future<void> _empty() async {
+    // Not while something is still letting go of its files.
+    await _last;
+    for (final path in [..._bin]) {
+      if (items.any((x) => _dir(x) == path)) {
+        _bin.remove(path);
+        continue;
+      }
+      try {
+        final d = Directory(path);
+        if (await d.exists()) await d.delete(recursive: true);
+        _bin.remove(path);
+      } on FileSystemException {
+        // Still open in the player, so the next start tries again.
+      }
+    }
+    _keep();
+    _space().ignore();
+  }
+
+  /// Puts removed items back where they were. A second one can have started
+  /// meanwhile, so only one keeps running.
+  void restore(List<(int, Download)> gone) {
+    final l = [...items];
+    for (final (i, x) in gone) {
+      l.insert(i.clamp(0, l.length), x);
+      _bin.remove(_dir(x));
+    }
+    var running = _job != null;
+    for (final x in l.where((x) => x != _job?.$1 && (x.st == Dl.downloading || x.st == Dl.checking))) {
+      if (running) x.st = Dl.waiting;
+      running = true;
+    }
+    set(l);
+  }
+
+  // ---------- On disk
+
+  File _list(Directory at, String who) => File('${at.path}/downloads-$who.json');
+  File? _file;
+
+  /// Brings back what [who] had downloaded on this device.
+  Future<void> load(String who) async {
+    final turn = ++_turn;
+    final at = await getApplicationSupportDirectory();
+    final home = Platform.environment['USERPROFILE'];
+    final dir = Directory(Platform.isWindows && home != null ? '$home/Videos/HYFLIX' : '${at.path}/videos');
+    var old = <Download>[];
+    try {
+      final f = _list(at, who);
+      if (await f.exists()) {
+        final j = jsonDecode(await f.readAsString());
+        learn(j['titles']);
+        old = [for (final x in j['items']) Download.from(x, dir.path)];
+        _bin.addAll([for (final x in j['bin']) '${dir.path}/$x']);
+      }
+      for (final x in old) {
+        if (x.st == Dl.ready && !await File(x.path).exists()) {
+          x
+            ..st = Dl.failed
+            ..p = 0
+            ..note = 'The file is missing. Try again.';
+        }
+      }
+    } catch (_) {
+      // A damaged list shouldn't stop the app from opening. The videos stay on disk.
+    }
+    // Someone signed out while this was reading.
+    if (turn != _turn) return;
+    _file = _list(at, who);
+    _home = dir;
+    set([...old, ...items]);
+    _empty().ignore();
+    api.need();
+  }
+
+  /// Deletes every download and the list itself, for a deleted account.
+  Future<void> wipe() async {
+    final f = _file, dirs = [for (final x in items) _dir(x), ..._bin], on = _home != null;
+    close();
+    if (!on) return;
+    await _last;
+    for (final x in [for (final d in dirs) Directory(d), ?f]) {
+      try {
+        if (await x.exists()) await x.delete(recursive: true);
+      } on FileSystemException {
+        // Open somewhere else. Nothing more to do for an account that is gone.
+      }
+    }
+  }
+
+  /// Stops without forgetting anything on disk.
+  void close() {
+    _turn++;
+    _write();
+    _file = null;
+    _home = null;
+    _bin.clear();
+    set([]);
+    stop();
+  }
+
+  void stop() {
+    _save?.cancel();
+    _save = null;
+    _job?.$2();
+    _job = null;
+  }
+
+  /// Writes the list soon, however many changes come at once.
+  void _keep() {
+    if (_file == null) return;
+    _save ??= Timer(const Duration(seconds: 1), () {
+      _save = null;
+      _write();
+    });
+  }
+
+  void _write() {
+    final f = _file;
+    if (f == null) return;
+    try {
+      f.parent.createSync(recursive: true);
+      // Swapped in whole, so a crash halfway can't damage the list.
+      File('${f.path}.new')
+        ..writeAsStringSync(jsonEncode({
+          'items': [for (final x in items) x.json(folder)],
+          'bin': [for (final x in _bin) x.substring(folder.length + 1)],
+          // Names and episodes, so downloads also open without a connection.
+          'titles': [for (final k in {for (final x in items) x.k}) if (titleOf(k).known) {...titleOf(k).j}..remove('similar')],
+        }))
+        ..renameSync(f.path);
+    } on FileSystemException {
+      // Tried again with the next change.
+    }
+  }
+
+  Future<void> _space() async {
+    if (_home == null || Platform.isIOS) return;
+    try {
+      final r = Platform.isWindows ? await Process.run('powershell', ['-NoProfile', '-Command', '(Get-PSDrive ${folder[0]}).Free']) : await Process.run('df', ['-Pk', _home!.parent.path]);
+      final out = '${r.stdout}'.trim();
+      final n = Platform.isWindows ? double.tryParse(out) : double.parse(out.split('\n').last.split(RegExp(r'\s+'))[3]) * 1024;
+      free = n == null ? null : n / 1e6;
+      notifyListeners();
+    } catch (_) {} // Only a number on screen.
+  }
+}
+
+class AppState extends ChangeNotifier {
+  final dl = Downloads();
+  final toast = ValueNotifier<Toast?>(null);
+
+  AppState() {
+    // Before anyone's own settings come in.
+    _fresh;
+  }
+
+  bool signedIn = false;
+  String name = 'Hana Lin', email = 'hana@example.com';
+
+  Section section = Section.home;
+  bool hideTabs = false;
+
+  /// Bumped to open the Library straight on Downloads.
+  final showDownloads = ValueNotifier(0);
+
+  /// Lets a section step back inside itself first. Returns false when it is
+  /// already at its top level.
+  final stepBack = <Section, bool Function()>{};
+
+  List<String> list = [];
+  List<Watch> hist = [];
+  Party? party;
+
+  /// Searches that led somewhere, newest first.
+  List<String> recent = [];
+
+  // Settings
+  String quality = 'Auto', audio = 'Original', sub = 'Both', subSize = 'Medium', subColour = 'White';
+  String dlQuality = '1080p', torrents = 'Off', speed = '1x';
+  String get language => zh ? '简体中文' : 'English';
+  set language(String v) => chinese.value = v == '简体中文';
+  bool autoNext = true, skipIntros = false, subShade = false, cover = false, advancedFilters = false, wifiOnly = true, cleanUp = false;
+
+  /// Kept with the account, see [Account.saveTorbox].
+  String torboxKey = '';
+
+  /// Cover boxes the viewer has changed, by title. Others start from [cover].
+  final covers = <String, CoverBox>{};
+  CoverBox coverFor(String k) => covers.putIfAbsent(k, () => CoverBox(on: cover));
+
+  /// The file or link chosen for a movie or episode.
+  final videos = <(String, int), String>{};
+
+  /// The file picked inside a torrent, by name.
+  final parts = <(String, int), String>{};
+
+  /// A finished download comes first, so it also plays without a connection.
+  String? videoFor(String k, int ep) => dl.ready(k, ep)?.path ?? videos[(k, ep)];
+
+  void update(VoidCallback f) {
+    f();
+    notifyListeners();
+  }
+
+  void go(Section s) => update(() {
+    section = s;
+    hideTabs = false;
+  });
+
+  /// [fresh] is a brand new account with nothing watched or saved.
+  void signIn({bool fresh = false, String? name, String? email}) {
+    this.name = name ?? 'Hana Lin';
+    this.email = email ?? 'hana@example.com';
+    signedIn = true;
+    // The made-up library is only for tests. [saver] fills in the real one.
+    section = Section.home;
+    DateTime ago(int days) => DateTime.now().subtract(Duration(days: days));
+    hist = fresh ? [] : [Watch('t90761', 12, 72, ago(0)), Watch('t225008', 2, 15, ago(0)), Watch('m157336', 0, 38, ago(1)), Watch('t106449', 31, 60, ago(1)), Watch('t90761', 11, 100, ago(1)), Watch('t95480', 4, 46, ago(3)), Watch('m682110', 0, 24, ago(3)), Watch('t95396', 5, 100, ago(4)), Watch('m396535', 0, 100, ago(4))];
+    recent = [];
+    _listed.clear();
+    list = fresh ? [] : ['t90761', 'm157336', 't106449', 't225008', 'm666277', 't95396', 't94796', 'm693134', 't95480', 'm396535', 'm682110', 'm293670'];
+    dl.set(
+      fresh
+          ? []
+          : [
+              for (final (k, e, mb, p, st) in [('t90761', 11, 800.0, 100.0, Dl.ready), ('t90761', 12, 820.0, 100.0, Dl.ready), ('t90761', 13, 820.0, 62.0, Dl.downloading), ('t90761', 14, 790.0, 0.0, Dl.waiting), ('m157336', 0, 2400.0, 38.0, Dl.paused), ('t95480', 5, 910.0, 71.0, Dl.failed), ('m682110', 0, 2100.0, 100.0, Dl.ready), ('t106449', 29, 620.0, 100.0, Dl.ready), ('t106449', 30, 640.0, 100.0, Dl.ready), ('t106449', 31, 630.0, 100.0, Dl.ready), ('t225008', 1, 810.0, 100.0, Dl.ready), ('t225008', 2, 820.0, 100.0, Dl.ready), ('t225008', 3, 800.0, 100.0, Dl.ready), ('t225008', 4, 830.0, 100.0, Dl.ready), ('m396535', 0, 2240.0, 100.0, Dl.ready)])
+                Download(k, e, mb, p, st),
+            ],
+    );
+    notifyListeners();
+    api.need();
+  }
+
+  void signOut() {
+    leaveParty();
+    api.halt();
+    dl.close();
+    videos.clear();
+    parts.clear();
+    torboxKey = '';
+    toast.value = null;
+    // The next person here starts with their own.
+    restore({'set': _fresh});
+    update(() => signedIn = false);
+  }
+
+  /// Latest unfinished entry per title, newest first.
+  List<Watch> get continuing {
+    final seen = <String>{};
+    return hist.where((w) => seen.add(w.k)).where((w) => !w.done).toList();
+  }
+
+  Watch? resume(String k) => continuing.where((w) => w.k == k).firstOrNull;
+  Watch? watched(String k, int ep) => hist.where((w) => w.k == k && w.ep == ep).firstOrNull;
+
+  void saveProgress(String k, int ep, double p) => update(() {
+    hist = [Watch(k, ep, p, DateTime.now()), ...hist.where((w) => w.k != k || w.ep != ep)];
+  });
+
+  // ---------- What is kept. One entry per thing, so devices can be merged.
+
+  static const kinds = {'list', 'hist', 'video', 'cover', 'set'};
+
+  /// When each title was put in My List, in milliseconds.
+  final _listed = <String, int>{};
+  late final _fresh = _settings();
+
+  Json _settings() => {
+    'quality': quality, 'audio': audio, 'sub': sub, 'subSize': subSize, 'subColour': subColour, 'dlQuality': dlQuality, 'torrents': torrents, 'speed': speed, //
+    'autoNext': autoNext, 'skipIntros': skipIntros, 'subShade': subShade, 'cover': cover, 'advancedFilters': advancedFilters, 'wifiOnly': wifiOnly, 'cleanUp': cleanUp, 'recent': [...recent],
+  };
+
+  Map<String, Json> keep() {
+    // Older ones get earlier times, so the order stays.
+    final now = DateTime.now().millisecondsSinceEpoch;
+    for (final (i, k) in list.indexed) {
+      _listed.putIfAbsent(k, () => now - i);
+    }
+    return {
+      for (final k in list) 'list/$k': {'at': _listed[k]},
+      for (final w in hist) 'hist/${w.k}/${w.ep}': {'p': (w.p * 10).round() / 10, 'at': w.at.millisecondsSinceEpoch},
+      for (final MapEntry(key: (k, ep), value: src) in videos.entries)
+        if (_shared(src)) 'video/$k/$ep': {'src': src, 'part': parts[(k, ep)]},
+      for (final MapEntry(key: k, value: b) in covers.entries)
+        if (b.changed(cover)) 'cover/$k': {'on': b.on, 'w': b.w, 'h': b.h, 'y': b.y, 'dark': b.dark},
+      'set': _settings(),
+    };
+  }
+
+  /// Files on this device mean nothing on another one.
+  Json keepHere() => {
+    for (final MapEntry(key: (k, ep), value: src) in videos.entries)
+      if (!_shared(src)) '$k/$ep': {'src': src, 'part': parts[(k, ep)]},
+  };
+  static bool _shared(String src) => RegExp('^(https?:|magnet:)').hasMatch(src);
+
+  /// Puts back what [keep] gave. [here] is only passed when starting up.
+  void restore(Map<String, Json> x, [Json? here]) => update(() {
+    Iterable<(List<String>, Json)> of(String kind) => x.entries.where((e) => e.key.startsWith('$kind/')).map((e) => (e.key.split('/').skip(1).toList(), e.value));
+    final l = of('list').toList()..sort((a, b) => (b.$2['at'] as int) - (a.$2['at'] as int));
+    list = [for (final (id, _) in l) id[0]];
+    _listed.addAll({for (final (id, v) in l) id[0]: v['at']});
+    hist = [for (final (id, v) in of('hist')) Watch(id[0], int.parse(id[1]), (v['p'] as num).toDouble(), DateTime.fromMillisecondsSinceEpoch(v['at']))]..sort((a, b) => b.at.compareTo(a.at));
+    final local = here ?? keepHere();
+    videos.clear();
+    parts.clear();
+    for (final (id, v) in [...of('video'), for (final e in local.entries) (e.key.split('/'), e.value as Json)]) {
+      videos[(id[0], int.parse(id[1]))] = v['src'];
+      if (v['part'] != null) parts[(id[0], int.parse(id[1]))] = v['part'];
+    }
+    // Changed in place, as an open player holds on to its box.
+    final boxes = {for (final (id, v) in of('cover')) id[0]: v};
+    covers.removeWhere((k, b) => !boxes.containsKey(k) && b.changed(cover));
+    boxes.forEach((k, v) {
+      double n(String s) => (v[s] as num).toDouble();
+      covers.putIfAbsent(k, CoverBox.new)
+        ..on = v['on']
+        ..w = n('w')
+        ..h = n('h')
+        ..y = n('y')
+        ..dark = n('dark');
+    });
+    final s = x['set'];
+    if (s == null) return;
+    T get<T>(String k, T now) => s[k] is T ? s[k] as T : now;
+    quality = get('quality', quality);
+    audio = get('audio', audio);
+    sub = get('sub', sub);
+    subSize = get('subSize', subSize);
+    subColour = get('subColour', subColour);
+    dlQuality = get('dlQuality', dlQuality);
+    torrents = get('torrents', torrents);
+    speed = get('speed', speed);
+    autoNext = get('autoNext', autoNext);
+    skipIntros = get('skipIntros', skipIntros);
+    subShade = get('subShade', subShade);
+    cover = get('cover', cover);
+    advancedFilters = get('advancedFilters', advancedFilters);
+    wifiOnly = get('wifiOnly', wifiOnly);
+    cleanUp = get('cleanUp', cleanUp);
+    recent = [...?s['recent'] as List?];
+  });
+
+  bool saved(String k) => list.contains(k);
+  void toggleSaved(String k) => update(() {
+    if (!saved(k)) _listed[k] = DateTime.now().millisecondsSinceEpoch;
+    list = saved(k) ? list.where((x) => x != k).toList() : [k, ...list];
+  });
+
+  void say(String text, [VoidCallback? undo]) => toast.value = Toast(text, undo);
+
+  void leaveParty() {
+    room.close();
+    if (party != null) update(() => party = null);
+  }
+
+  /// Stops every running timer.
+  void halt() {
+    room.close();
+    api.halt();
+    dl.stop();
+  }
+}
+
+final app = AppState();

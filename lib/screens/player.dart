@@ -1,0 +1,1395 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' show PointerDeviceKind;
+import 'package:flutter/material.dart' hide Title;
+import 'package:flutter/services.dart';
+import 'package:window_manager/window_manager.dart';
+import '../data.dart';
+import '../engine.dart';
+import '../fetch.dart';
+import '../load.dart';
+import '../room.dart';
+import '../state.dart';
+import '../torrent.dart';
+import '../ui.dart';
+import 'choose.dart';
+import 'party.dart';
+import 'settings.dart' show subSizes, subStyle;
+
+
+void showPlayer(BuildContext context, String k, int ep, {bool replace = false}) {
+  final r = pageRoute(PlayerGate(k, ep));
+  replace ? Navigator.of(context).pushReplacement(r) : Navigator.of(context).push(r);
+}
+
+const grey = mute;
+
+String clock(num s) {
+  final x = math.max(0, s.floor()), h = x ~/ 3600, m = x % 3600 ~/ 60, z = (x % 60).toString().padLeft(2, '0');
+  return h > 0 ? '$h:${m.toString().padLeft(2, '0')}:$z' : '$m:$z';
+}
+
+enum _Menu { none, subs, tune, eps }
+
+enum _Head { normal, invite, end }
+
+/// Gets the episode list first, then opens the player.
+class PlayerGate extends StatelessWidget {
+  const PlayerGate(this.k, this.ep, {super.key});
+  final String k;
+  final int ep;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget over(Widget child) => Screen(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          child,
+          Positioned(left: 20, top: Fit(context).top + 6, child: Round('back', 'Back', () => Navigator.pop(context))),
+        ],
+      ),
+    );
+    Widget open() {
+      if (titleOf(k).isMovie) return Player(k, 0);
+      final n = episodesOf(k).length;
+      return n == 0 ? over(const Center(child: T('No episodes are out yet.', z: 18, c: mute))) : Player(k, ep.clamp(1, n));
+    }
+
+    // A download has to open without a connection, and brought its episodes along.
+    if (titleOf(k).full && app.dl.ready(k, ep) != null) return open();
+    return Load({'page': 'title', 'k': k}, wait: over(Center(child: SizedBox.square(dimension: 36, child: CircularProgressIndicator(strokeWidth: 3, color: white, semanticsLabel: tr('Loading'))))), fail: over, (_, _) => open());
+  }
+}
+
+/// The full player. Plays the file or link chosen for [ep], and asks for one if there is none.
+class Player extends StatefulWidget {
+  const Player(this.k, this.ep, {super.key});
+  final String k;
+  final int ep;
+  @override
+  State<Player> createState() => _PlayerState();
+}
+
+class _PlayerState extends State<Player> {
+  late final Title title = titleOf(widget.k);
+  late final List<Episode> eps = episodesOf(widget.k);
+  late final box = app.coverFor(widget.k);
+  late int ep = widget.ep;
+  Engine? engine;
+
+  /// Where to start, 0 to 100.
+  double _from = 0;
+  bool show = true, next = true, full = false, chat = true;
+  bool adjust = false, dimmed = false;
+  double vol = 80, offset = 0;
+  bool mute = false;
+  String note = '';
+  _Menu menu = _Menu.none;
+  _Head head = _Head.normal;
+  Timer? _clock, _hide, _note, _drag;
+  double _watched = 0;
+  final keys = FocusNode(), msg = TextEditingController();
+
+  /// Looking up a torrent: how to stop, what was found, and what went wrong or is still a question.
+  Stop? _stop;
+  Found? _found;
+  String trouble = '';
+  List<Part>? which;
+  bool get finding => _stop != null;
+
+  /// Asked for something else than what's there.
+  bool _anew = false;
+
+  /// Until the video loads, its length comes from the catalogue.
+  double get dur => engine != null && engine!.dur > 0 ? engine!.dur : minutesOf(widget.k, ep) * 60;
+  double get t => engine != null && engine!.dur > 0 ? engine!.t.clamp(0, dur) : _from / 100 * dur;
+  bool get playing => engine?.playing ?? false;
+  bool get failed => trouble.isNotEmpty || (engine?.failed ?? false);
+
+  /// Nothing to control: no video chosen, or it didn't open.
+  bool get off => engine == null || failed;
+  String? get video => _anew ? null : app.videoFor(widget.k, ep);
+  int get at => eps.indexWhere((e) => e.n == ep);
+  Episode? get after => at >= 0 && at + 1 < eps.length ? eps[at + 1] : null;
+  bool get inParty => app.party?.k == widget.k && app.party!.live;
+  bool get intro => !off && engine!.intro != null && t >= engine!.intro!.$1 && t < engine!.intro!.$2 - 1;
+
+  /// Offered from the credits when the video marks them, otherwise for the last seconds.
+  double get outro => engine?.credits ?? dur - 10;
+  double get leaveAt => math.min(outro + 10, dur);
+  bool get nextUp => app.autoNext && next && !off && engine!.dur > 0 && after != null && app.videoFor(widget.k, after!.n) != null && t >= outro;
+
+  @override
+  void initState() {
+    super.initState();
+    _open(ep);
+    _clock = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
+    app.addListener(_changed);
+    room
+      ..follow = _follow
+      ..over = _partyOver;
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _turn();
+      poke();
+    });
+  }
+
+  void _open(int n) {
+    final w = app.watched(widget.k, n);
+    ep = n;
+    _from = w == null || w.done ? 0 : w.p;
+    next = true;
+    _anew = false;
+    _load();
+  }
+
+  /// A new engine for each video, so nothing carries over from the last one.
+  void _load() {
+    _shut();
+    _was.clear();
+    _over = false;
+    offset = 0;
+    if (video case final v?) isTorrent(v) ? _find(v).ignore() : _start(v);
+  }
+
+  void _start(String url, {bool slow = false}) {
+    engine = newEngine()
+      ..addListener(_moved)
+      ..open(url, _from, slow: slow);
+    _sync();
+  }
+
+  Future<void> _find(String src) async {
+    final stop = _stop = Stop(), n = ep;
+    try {
+      final f = await findTorrent(src, widget.k, n, app.parts[(widget.k, n)], stop);
+      // Left, or chose something else meanwhile.
+      if (stop.on) return f.close();
+      _found = f;
+      // A whole season in one torrent also covers the other episodes.
+      final v = videosIn(f.files);
+      for (final e in eps) {
+        if (e.n != n && numbered(v, e, title.seasons) != null) app.videos.putIfAbsent((widget.k, e.n), () => src);
+      }
+      _start(f.url, slow: true);
+    } catch (e) {
+      if (stop.on) return;
+      e is Which ? which = e.files : trouble = e is Trouble ? e.text : 'This torrent can’t be opened.';
+    }
+    _stop = null;
+    if (mounted) setState(() {});
+  }
+
+  void _shut() {
+    _stop?.call();
+    _stop = null;
+    trouble = '';
+    which = null;
+    engine?.removeListener(_moved);
+    engine?.dispose();
+    engine = null;
+    _found?.close();
+    _found = null;
+  }
+
+  bool _over = false;
+
+  void _moved() {
+    if (!mounted) return;
+    _sync();
+    if (engine!.ended && !_over) {
+      _over = true;
+      // The next episode replaces this engine, which can't happen while it is still calling.
+      final e = engine;
+      return scheduleMicrotask(() => mounted && engine == e ? _end() : null);
+    }
+    _over = engine!.ended;
+    setState(() {});
+  }
+
+  final _was = <String, Object?>{};
+
+  /// Passes on whatever changed: choices are kept in the app, the engine only follows.
+  void _sync() {
+    final e = engine;
+    if (e == null) return;
+    void on(String what, Object? v, VoidCallback f) {
+      if (_was.containsKey(what) && _was[what] == v) return;
+      _was[what] = v;
+      f();
+    }
+
+    // Together only works when everyone goes equally fast.
+    final speed = inParty ? '1x' : app.speed;
+    on('speed', speed, () => e.speed(double.parse(speed.replaceAll('x', ''))));
+    on('volume', mute ? 0.0 : vol, () => e.volume(mute ? 0 : vol));
+    on('delay', offset, () => e.delaySubs(offset));
+    if (e.pictures.isEmpty) return;
+    final en = subFor(e.subs, isEnglish), cn = subFor(e.subs, isChinese);
+    final picks = switch (app.sub) { 'English' => [?en], '简体中文' => [?cn], 'Both' => {?en, ?cn}.toList(), _ => <Track>[] };
+    on('subs', [for (final x in picks) x.id].join(','), () => e.pickSubs(picks.firstOrNull, picks.elementAtOrNull(1)));
+    final dub = app.audio == 'English dub' ? e.audios.where(isEnglish).firstOrNull : null;
+    on('audio', dub?.id, () => e.pickAudio(dub));
+    final want = const {'4K': 2160, '1080p': 1080, '720p': 720}[app.quality];
+    // The sharpest that isn't above what was asked, or the smallest there is.
+    final sizes = [...e.pictures]..sort((a, b) => b.height - a.height);
+    final pic = want == null || sizes.length < 2 ? null : sizes.where((x) => x.height <= want + 80).firstOrNull ?? sizes.last;
+    on('picture', pic?.id, () => e.pickPicture(pic));
+  }
+
+  @override
+  void dispose() {
+    for (final x in [_clock, _hide, _note, _drag]) {
+      x?.cancel();
+    }
+    app.removeListener(_changed);
+    // Another player may have taken over already.
+    if (room.follow == _follow) {
+      room
+        ..follow = null
+        ..over = null;
+    }
+    // The tree is locked here, so save right after.
+    final (k, e, p) = (widget.k, ep, t / dur * 100);
+    if (_worth) scheduleMicrotask(() => app.saveProgress(k, e, p));
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    SystemChrome.setPreferredOrientations(const []);
+    if (full) windowManager.setFullScreen(false);
+    _shut();
+    keys.dispose();
+    msg.dispose();
+    super.dispose();
+  }
+
+  /// Opening something for a moment doesn't put it in History.
+  bool get _worth => _watched >= 5 || app.watched(widget.k, ep) != null;
+
+  bool? _wasParty;
+
+  void _changed() {
+    if (_wasParty != inParty) _turn();
+    _sync();
+    setState(() {});
+  }
+
+  /// Phones play sideways, and upright when there is a chat to read.
+  void _turn() {
+    _wasParty = inParty;
+    if (!mounted || isDesktopOs || MediaQuery.sizeOf(context).shortestSide >= 600) return;
+    SystemChrome.setPreferredOrientations(inParty ? const [DeviceOrientation.portraitUp] : const [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+  }
+
+  /// Once a second, whatever the video is doing.
+  void _tick() {
+    if (off || engine!.dur == 0) return;
+    // Lets the others keep up, and newcomers find the place.
+    if (inParty && app.party!.host && _clock!.tick % 5 == 0) room.tell('beat', t, playing);
+    if (!playing || engine!.buffering) return;
+    _watched++;
+    // A closed window leaves no time to save.
+    if (_watched % 30 == 0) app.saveProgress(widget.k, ep, t / dur * 100);
+    if (app.skipIntros && intro && !inParty) return seek(engine!.intro!.$2);
+    if (nextUp && t >= leaveAt && _leads) go(after!.n);
+  }
+
+  void _end() {
+    if (nextUp && _leads) return go(after!.n);
+    setState(() => show = true);
+  }
+
+  /// In a party, the host's app moves everyone to the next episode.
+  bool get _leads => !inParty || app.party!.host;
+
+  /// The host ended the party.
+  void _partyOver() {
+    if (!inParty) return;
+    final p = app.party!, minutes = (_watched / 60).ceil();
+    app.leaveParty();
+    Navigator.of(context).pushReplacement(pageRoute(PartyPage(PartyView.ended, minutes: minutes, was: p)));
+  }
+
+  DateTime _mine = DateTime(0);
+  void _tell(String what, double at, bool on) {
+    if (!inParty) return;
+    _mine = DateTime.now();
+    room.tell(what, at, on);
+  }
+
+  /// Does what someone else in the party did.
+  void _follow(Json m) {
+    if (!mounted || !inParty) return;
+    final String what = m['do'], who = m['name'];
+    final double to = m['t'];
+    final bool on = m['playing'];
+    // What I just did may not have reached the host yet.
+    if (what == 'beat' && DateTime.now().difference(_mine).inSeconds < 3) return;
+    if (m['ep'] != ep) {
+      if (ep == 0 || !eps.any((e) => e.n == m['ep'])) return;
+      if (what == 'episode') room.note(tx('$who changed the episode', '$who换了一集'));
+      return go(m['ep'], tell: false);
+    }
+    // The host's clock brings a video that is still loading to the right place.
+    if (off || engine!.dur == 0) return;
+    if ((t - to).abs() > (what == 'seek' ? .5 : 3) && to < dur) engine!.seek(to);
+    if (on != playing && !engine!.ended) on ? engine!.play() : engine!.pause();
+    if (what == 'pause') room.note(tx('$who paused at ${clock(to)}', '$who在 ${clock(to)} 暂停了'));
+    if (what != 'beat') poke();
+  }
+
+  void poke() {
+    _hide?.cancel();
+    if (!mounted) return;
+    if (!show) setState(() => show = true);
+    if (MediaQuery.accessibleNavigationOf(context)) return;
+    _hide = Timer(const Duration(seconds: 3), () {
+      if (mounted && playing && menu == _Menu.none && !off) setState(() => show = false);
+    });
+  }
+
+  void act(VoidCallback f) {
+    setState(f);
+    poke();
+  }
+
+  void toggle() => act(() {
+    if (off) return;
+    final on = !playing || engine!.ended, at = engine!.ended ? 0.0 : t;
+    if (engine!.ended) engine!.seek(0);
+    on ? engine!.play() : engine!.pause();
+    _tell(on ? 'play' : 'pause', at, on);
+  });
+
+  void seek(double x) {
+    if (off || engine!.dur == 0) return;
+    act(() {
+      engine!.seek(x.clamp(0, dur));
+      next = true;
+    });
+    // Dragging seeks many times a second, so only the last one is told.
+    _drag?.cancel();
+    _drag = Timer(const Duration(milliseconds: 250), () => off ? null : _tell('seek', t, playing));
+    _mine = DateTime.now();
+  }
+
+  void go(int n, {bool tell = true}) {
+    if (_worth) app.saveProgress(widget.k, ep, nextUp ? 100 : t / dur * 100);
+    if (inParty) {
+      app.party!.ep = n;
+      if (tell) _tell('episode', 0, true);
+    }
+    act(() {
+      _watched = 0;
+      _open(n);
+      menu = _Menu.none;
+    });
+  }
+
+  void say(String s) {
+    _note?.cancel();
+    setState(() => note = s);
+    _note = Timer(const Duration(milliseconds: 2600), () => setState(() => note = ''));
+  }
+
+  void open(_Menu m) => act(() => menu = menu == m ? _Menu.none : m);
+
+  // ---------- Choosing what to play
+
+  void use(String v) {
+    app.videos[(widget.k, ep)] = v;
+    app.parts.remove((widget.k, ep));
+    _anew = false;
+    act(_load);
+    keys.requestFocus();
+  }
+
+  /// Keeps the place, so the next choice carries on from here.
+  void retry([bool choose = false]) => act(() {
+    _from = t / dur * 100;
+    if (choose) {
+      app.videos.remove((widget.k, ep));
+      app.parts.remove((widget.k, ep));
+      _anew = true;
+    }
+    menu = _Menu.none;
+    _load();
+  });
+
+  void party() {
+    final p = app.party;
+    if (inParty) return act(() => chat = !chat);
+    if (p != null) return say(tx('You’re already in a party for ${titleOf(p.k).name}', '你已经在《${titleOf(p.k).name}》的房间里了'));
+    room
+      ..host(widget.k, ep)
+      ..start();
+    act(() {
+      chat = true;
+      head = _Head.invite;
+    });
+  }
+
+  void leaveParty() {
+    app.leaveParty();
+    Navigator.pop(context);
+  }
+
+  Future<void> fullScreen() async {
+    full = !full;
+    poke();
+    await windowManager.setFullScreen(full);
+  }
+
+  // ---------- Cover box
+
+  void moveBox({double? w, double? h, double? y}) => app.update(() {
+    box.w = (w ?? box.w).clamp(15, 100);
+    box.h = (h ?? box.h).clamp(5, 40);
+    box.y = (y ?? box.y).clamp(0, 100 - box.h);
+    dimmed = false;
+  });
+
+  void startAdjust() => setState(() {
+    _paused = playing;
+    engine?.pause();
+    box.on = true;
+    adjust = true;
+    dimmed = false;
+    menu = _Menu.none;
+    keys.requestFocus();
+  });
+
+  bool _paused = false;
+  void endAdjust() => act(() {
+    adjust = false;
+    if (_paused) engine?.play();
+  });
+
+  KeyEventResult onKey(FocusNode n, KeyEvent e) {
+    if (e is KeyUpEvent) return KeyEventResult.ignored;
+    if (FocusManager.instance.primaryFocus?.context?.widget is EditableText) return KeyEventResult.ignored;
+    final k = e.logicalKey, press = e is KeyDownEvent;
+    if (adjust) {
+      final (dx, dy) = switch (k) {
+        LogicalKeyboardKey.arrowUp => (0.0, 1.0),
+        LogicalKeyboardKey.arrowDown => (0.0, -1.0),
+        LogicalKeyboardKey.arrowLeft => (-2.0, 0.0),
+        LogicalKeyboardKey.arrowRight => (2.0, 0.0),
+        _ => (0.0, 0.0),
+      };
+      if (k == LogicalKeyboardKey.escape) {
+        endAdjust();
+      } else if (dx != 0 || dy != 0) {
+        HardwareKeyboard.instance.isShiftPressed ? moveBox(w: box.w + dx, h: box.h + dy) : moveBox(y: box.y + dy);
+      } else {
+        return KeyEventResult.ignored;
+      }
+      return KeyEventResult.handled;
+    }
+    if (k == LogicalKeyboardKey.space && press && keys.hasPrimaryFocus) {
+      toggle();
+    } else if (k == LogicalKeyboardKey.arrowLeft) {
+      seek(t - 10);
+    } else if (k == LogicalKeyboardKey.arrowRight) {
+      seek(t + 10);
+    } else if (k == LogicalKeyboardKey.arrowUp || k == LogicalKeyboardKey.arrowDown) {
+      act(() {
+        vol = (vol + (k == LogicalKeyboardKey.arrowUp ? 5 : -5)).clamp(0, 100);
+        mute = false;
+      });
+    } else if (k == LogicalKeyboardKey.keyM && press) {
+      act(() => mute = !mute);
+    } else if (k == LogicalKeyboardKey.keyC && press) {
+      open(_Menu.subs);
+    } else if (k == LogicalKeyboardKey.keyF && press && isDesktopOs) {
+      fullScreen();
+    } else if (k == LogicalKeyboardKey.escape && press) {
+      if (menu != _Menu.none) {
+        act(() => menu = _Menu.none);
+      } else if (full) {
+        fullScreen();
+      } else {
+        Navigator.maybePop(context);
+      }
+    } else {
+      poke();
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  // ---------- Build
+
+  @override
+  Widget build(BuildContext context) {
+    final s = MediaQuery.sizeOf(context), small = s.width < 700 || s.height < 560, upright = s.width < 1024 && s.height > s.width;
+    final side = inParty && chat;
+    return Scaffold(
+      backgroundColor: const Color(0xff000000),
+      body: Focus(
+        focusNode: keys,
+        autofocus: true,
+        onKeyEvent: onKey,
+        child: inParty && upright
+            ? _uprightParty(s)
+            : Row(
+                children: [
+                  Expanded(child: _stage(small)),
+                  AnimatedSize(
+                    duration: ms(context, 400),
+                    curve: settle,
+                    alignment: Alignment.centerLeft,
+                    child: side
+                        ? SizedBox(
+                            width: math.min(380, s.width * .45),
+                            height: double.infinity,
+                            child: ColoredBox(color: const Color(0xff141519), child: SafeArea(left: false, child: _chat(small ? 18 : 24))),
+                          )
+                        : const SizedBox(height: double.infinity),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+
+  Widget get _picture => engine?.view() ?? Art(widget.k, still: ep == 0 ? null : eps[at].still, big: true);
+
+  Widget _fade(bool on, Widget child) => IgnorePointer(
+    ignoring: !on,
+    child: ExcludeFocus(
+      excluding: !on,
+      child: AnimatedOpacity(opacity: on ? 1 : 0, duration: ms(context, 250), child: child),
+    ),
+  );
+
+  Widget _stage(bool small) => LayoutBuilder(
+    builder: (context, b) {
+      final w = b.maxWidth, h = b.maxHeight;
+      // The picture keeps its shape; the cover box belongs to it, not the window.
+      final shape = engine?.aspect ?? 16 / 9, vw = math.min(w, h * shape), vh = vw / shape, vx = (w - vw) / 2, vy = (h - vh) / 2;
+      final up = (show || menu != _Menu.none) && !adjust && !off, upSmall = up && menu == _Menu.none;
+      final pad = small ? math.max(MediaQuery.paddingOf(context).left, w < 700 ? 20.0 : 56.0) : 40.0;
+      final cover = Rect.fromLTWH(vx + vw * (50 - box.w / 2) / 100, vy + vh * (100 - box.y - box.h) / 100, vw * box.w / 100, vh * box.h / 100);
+      return MouseRegion(
+        cursor: up || adjust || off ? MouseCursor.defer : SystemMouseCursors.none,
+        onHover: (e) => e.kind == PointerDeviceKind.mouse ? poke() : null,
+        child: ClipRect(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true,
+                  onTap: () {
+                    keys.requestFocus();
+                    if (menu != _Menu.none) return act(() => menu = _Menu.none);
+                    if (!small) return toggle();
+                    show ? setState(() => show = false) : poke();
+                  },
+                  child: Center(child: SizedBox(width: vw, height: vh, child: _picture)),
+                ),
+              ),
+              if (box.on) Positioned.fromRect(rect: cover, child: IgnorePointer(child: ColoredBox(color: Color.fromRGBO(0, 0, 0, (adjust && !dimmed ? .5 : 1) * box.dark / 100)))),
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                height: small ? h * .5 : 170,
+                child: _fade(small ? upSmall : up, const Scrim([(0, Color(0xb8000000)), (1, Color(0x00000000))], down: true)),
+              ),
+              Positioned(left: 0, right: 0, bottom: 0, height: small ? h * .6 : 320, child: _fade(small ? upSmall : up, const Scrim([(0, Color(0xe0000000)), (.12, Color(0xe0000000)), (.5, Color(0x80000000)), (1, Color(0x00000000))]))),
+              if (!off && engine!.buffering && !(small && upSmall)) Center(child: SizedBox.square(dimension: 44, child: CircularProgressIndicator(strokeWidth: 3, color: white, semanticsLabel: tr('Loading')))),
+              if (!off) _subtitles(small, up, h, cover),
+              if (off) failed ? _fail(small) : _ask(small),
+              Positioned(left: pad, right: pad, top: small ? 16 : 30, child: _fade(off || (small ? upSmall : up), _top(small))),
+              if (!off) ...[
+                if (small)
+                  Positioned.fill(
+                    child: Align(
+                      alignment: const Alignment(0, -.12),
+                      child: _fade(upSmall, Row(mainAxisSize: MainAxisSize.min, spacing: w < 500 ? 24 : 44, children: [_jump('b10', 60, 38), _play(76, 36), _jump('f10', 60, 38)])),
+                    ),
+                  ),
+                Positioned(left: pad, right: pad, bottom: small ? 14 : 32, child: _fade(small ? upSmall : up, small ? _bottomSmall() : _bottom(w))),
+                if (intro && !adjust) Positioned(right: pad, bottom: small ? 104 : 172, child: Btn('Skip intro', icon: 'skip', look: Look.white, onTap: () => seek(engine!.intro!.$2))),
+                if (nextUp && !adjust) Positioned(right: pad, top: small ? 16 : null, bottom: small ? null : 172, child: _nextCard(small)),
+              ],
+              _menus(small, w, h),
+              _noteBar(small ? 74 : 112),
+              if (adjust) ..._adjuster(small, cover, vw, vh),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+
+  // Buttons
+
+  Widget _icon(String i, String label, VoidCallback on, {double s = 48, double z = 26, double k = 1.8, Color? fill}) => Tooltip(
+    message: label,
+    excludeFromSemantics: true,
+    child: Tap(
+      r: s / 2,
+      label: label,
+      onTap: on,
+      child: Container(width: s, height: s, alignment: Alignment.center, decoration: BoxDecoration(shape: BoxShape.circle, color: fill ?? wash(0)), child: Ic(i, size: z, stroke: k)),
+    ),
+  );
+
+  Widget _jump(String i, double s, double z) => _icon(i, i == 'b10' ? 'Back 10 seconds' : 'Forward 10 seconds', () => seek(t + (i == 'b10' ? -10 : 10)), s: s, z: z, k: 1.7);
+
+  Widget _play(double s, double z) => Tap(
+    r: s / 2,
+    label: playing ? 'Pause' : 'Play',
+    onTap: toggle,
+    child: Container(width: s, height: s, alignment: Alignment.center, decoration: const BoxDecoration(shape: BoxShape.circle, color: white), child: Ic(playing ? 'pause' : 'play', size: z, color: ink)),
+  );
+
+  Widget _label(String i, String t, _Menu m, {bool words = true}) => Tap(
+    r: 22,
+    label: t,
+    on: menu == m,
+    onTap: () => open(m),
+    child: AnimatedContainer(
+      duration: ms(context, 150),
+      height: 44,
+      padding: EdgeInsets.fromLTRB(12, 0, words ? 15 : 12, 0),
+      decoration: BoxDecoration(color: wash(menu == m ? .26 : 0), borderRadius: BorderRadius.circular(22)),
+      child: Row(mainAxisSize: MainAxisSize.min, spacing: 8, children: [Ic(i, size: 22), if (words) T(t, w: 600)]),
+    ),
+  );
+
+  Widget _top(bool small) => Row(
+    children: [
+      Round('back', tx('Back to ${title.name}', '返回《${title.name}》'), () => Navigator.maybePop(context), s: small ? 44 : 48),
+      SizedBox(width: small ? 12 : 16),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            T(title.name, raw: true, z: small ? 16 : 20, w: 700, ls: -.015, lines: 1),
+            const SizedBox(height: 2),
+            T(ep == 0 ? title.caption : epLine(widget.k, ep), z: small ? 14 : 15, c: const Color(0xffdcdde2), lines: 1),
+          ],
+        ),
+      ),
+      if (!off) ...[
+        Round('people', 'Watch together', party, s: small ? 44 : 48),
+        if (ep > 0) ...[const SizedBox(width: 10), Round('eps', 'Episodes', () => open(_Menu.eps), s: small ? 44 : 48)],
+      ],
+    ],
+  );
+
+  Widget _time(String s, double w, {TextAlign? a, double z = 15}) => SizedBox(
+    width: w,
+    child: Text(s, textAlign: a, maxLines: 1, softWrap: false, overflow: TextOverflow.visible, style: ts(z, w: 600).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+  );
+
+  Widget _scrub({bool preview = false, double z = 15}) {
+    final wide = dur >= 3600 ? 66.0 : 50.0;
+    return Row(
+      children: [
+        _time(clock(t), wide, z: z),
+        Expanded(child: _Scrubber(t / dur, (p) => seek(p * dur), label: 'Position', time: (p) => clock(p * dur), ahead: engine == null ? 0 : engine!.ahead / dur, preview: preview)),
+        _time('-${clock(dur - t)}', wide + 8, a: TextAlign.right, z: z),
+      ],
+    );
+  }
+
+  Widget _bottom(double w) => Column(
+    children: [
+      _scrub(preview: true),
+      const SizedBox(height: 10),
+      SizedBox(
+        height: 64,
+        child: Row(
+          spacing: 4,
+          children: [
+            _play(60, 28),
+            const SizedBox(width: 4),
+            _jump('b10', 52, 30),
+            _jump('f10', 52, 30),
+            if (w > 520) _icon(mute || vol == 0 ? 'mute' : 'vol', mute ? 'Unmute' : 'Mute', () => act(() => mute = !mute)),
+            if (w > 720)
+              SizedBox(
+                width: 96,
+                child: _Line(mute ? 0 : vol / 100, (p) => act(() {
+                  vol = p * 100;
+                  mute = false;
+                }), label: 'Volume'),
+              ),
+            const Spacer(),
+            _label('cc', 'Subtitles', _Menu.subs, words: w > 600),
+            _label('tune', 'Quality', _Menu.tune, words: w > 600),
+            if (isDesktopOs) _icon('full', full ? 'Leave full screen' : 'Full screen', fullScreen, z: 24),
+          ],
+        ),
+      ),
+    ],
+  );
+
+  Widget _bottomSmall() => Column(
+    children: [
+      _scrub(z: 14),
+      Row(mainAxisAlignment: MainAxisAlignment.center, spacing: 12, children: [_label('cc', 'Subtitles', _Menu.subs), _label('tune', 'Quality', _Menu.tune)]),
+    ],
+  );
+
+  // Subtitles
+
+  Widget _subtitles(bool small, bool up, double h, Rect cover) {
+    final lines = [for (final l in engine!.lines) if (l.trim().isNotEmpty) l.trim()];
+    if (adjust || app.sub == 'Off' || lines.isEmpty) return const SizedBox();
+    final z = (small ? 19 : 28) * subSizes[app.subSize]! / zoom, inBox = box.on && !up;
+    return AnimatedPositioned(
+      duration: ms(context, 250),
+      curve: settle,
+      left: 0,
+      right: 0,
+      bottom: inBox ? h - cover.center.dy : up ? (small ? 98 : 176) : (small ? 26 : 64),
+      child: IgnorePointer(
+        child: AnimatedSlide(
+          duration: ms(context, 250),
+          curve: settle,
+          offset: Offset(0, inBox ? .5 : 0),
+          child: Center(
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
+              decoration: BoxDecoration(color: Color.fromRGBO(0, 0, 0, app.subShade ? .72 : 0), borderRadius: BorderRadius.circular(10)),
+              child: Text(lines.join('\n'), textAlign: TextAlign.center, style: subStyle(z)),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _adjuster(bool small, Rect r, double vw, double vh) => [
+    // Nothing else reacts while the box is being placed.
+    const Positioned.fill(child: ModalBarrier(dismissible: false)),
+    Positioned.fromRect(
+      rect: r,
+      child: Semantics(
+        label: tr('Cover box. Arrow keys move it. Shift and arrow keys resize it.'),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.grab,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onPanUpdate: (d) => moveBox(y: box.y - d.delta.dy / vh * 100),
+            child: DecoratedBox(decoration: BoxDecoration(borderRadius: BorderRadius.circular(4), border: Border.all(color: white, width: 2))),
+          ),
+        ),
+      ),
+    ),
+    Positioned(
+      left: r.right - 22,
+      top: r.top - 22,
+      child: Semantics(
+        label: tr('Resize the box'),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.resizeUpRightDownLeft,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onPanUpdate: (d) => moveBox(w: box.w + d.delta.dx / vw * 200, h: box.h - d.delta.dy / vh * 100),
+            child: SizedBox.square(
+              dimension: 44,
+              child: Center(child: Container(width: 20, height: 20, decoration: const BoxDecoration(color: white, shape: BoxShape.circle, boxShadow: [BoxShadow(color: Color(0x99000000), blurRadius: 6)]))),
+            ),
+          ),
+        ),
+      ),
+    ),
+    Positioned(
+      left: 12,
+      right: 12,
+      top: small ? 16 : 30,
+      child: Center(
+        child: Glass(
+          r: 30,
+          heavy: true,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 8, 8, 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (vw > 560) ...[const Flexible(child: T('Drag the box over the old subtitles', w: 600)), SizedBox(width: small ? 18 : 26)],
+                const T('Darkness', w: 600),
+                const SizedBox(width: 12),
+                SizedBox(
+                  width: small ? 90 : 120,
+                  child: _Line(box.dark / 100, (p) => app.update(() {
+                    box.dark = math.max(20, p * 100);
+                    dimmed = true;
+                  }), label: 'Darkness of the box'),
+                ),
+                const SizedBox(width: 14),
+                Btn('Done', look: Look.white, h: 44, px: 24, onTap: endAdjust),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  ];
+
+  // Menus
+
+  Widget _head2(String t, [double top = 0]) => Padding(padding: EdgeInsets.only(top: top, bottom: 8, left: 12), child: T(t, z: 14, w: 600, c: grey));
+
+  Widget _seg(List<String> l, String v, ValueChanged<String> on) => Seg(l, v, (x) => app.update(() => on(x)), fill: true, r: 11, fs: 14, h: 40);
+
+  Widget _subsMenu() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 16,
+        children: [
+          Expanded(
+            flex: 5,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _head2('Subtitles'),
+                for (final v in const ['Off', 'English', '简体中文', 'Both'])
+                  OptionRow(v, v == app.sub, () => app.update(() => app.sub = v), sub: switch (v) {
+                    'English' => subFor(engine?.subs ?? const [], isEnglish) == null ? 'Not in this video' : null,
+                    '简体中文' => subFor(engine?.subs ?? const [], isChinese) == null ? 'Not in this video' : null,
+                    'Both' => 'English and 简体中文',
+                    _ => null,
+                  }),
+              ],
+            ),
+          ),
+          Expanded(
+            flex: 4,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _head2('Audio'),
+                for (final v in const ['Original', 'English dub']) OptionRow(v, v == app.audio, () => app.update(() => app.audio = v), sub: v == 'English dub' && !(engine?.audios ?? const []).any(isEnglish) ? 'Not in this video' : null),
+              ],
+            ),
+          ),
+        ],
+      ),
+      _head2('Subtitle size', 14),
+      _seg(subSizes.keys.toList(), app.subSize, (v) => app.subSize = v),
+      const SizedBox(height: 16),
+      Row(
+        children: [
+          const Expanded(child: T('Timing', w: 600)),
+          _icon('minus', 'Show subtitles earlier', () => setState(() => offset -= .5), s: 44, z: 20, k: 2.2, fill: wash(.1)),
+          SizedBox(width: 106, child: Semantics(liveRegion: true, child: T(offset == 0 ? 'In sync' : tx('${offset.abs()}s ${offset > 0 ? 'later' : 'earlier'}', '${offset > 0 ? '延后' : '提前'} ${offset.abs()} 秒'), z: 14, w: 600, a: TextAlign.center))),
+          _icon('plus', 'Show subtitles later', () => setState(() => offset += .5), s: 44, z: 20, k: 2.2, fill: wash(.1)),
+        ],
+      ),
+      const SizedBox(height: 12),
+      Row(
+        children: [
+          const Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [T('Cover built-in subtitles', w: 600), SizedBox(height: 2), T('Adds a black box, remembered for this show', z: 13, c: grey)]),
+          ),
+          const SizedBox(width: 14),
+          Switcher('Cover built-in subtitles', box.on, (v) => app.update(() => box.on = v)),
+        ],
+      ),
+      if (box.on) Padding(padding: const EdgeInsets.only(top: 10), child: SizedBox(width: double.infinity, child: Btn('Move or resize the box', h: 44, onTap: startAdjust))),
+    ],
+  );
+
+  Widget _tuneMenu() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      _head2('Quality'),
+      if ((engine?.pictures.length ?? 0) > 1)
+        _seg(const ['Auto', '4K', '1080p', '720p'], app.quality, (v) => app.quality = v)
+      else
+        Padding(padding: const EdgeInsets.only(left: 12, bottom: 4), child: T(engine == null || engine!.height == 0 ? 'Loading' : tx('${engine!.height}p, the only one in this video', '${engine!.height}p，此视频只有这一种'), w: 600)),
+      _head2('Speed', 18),
+      _seg(const ['0.75x', '1x', '1.25x', '1.5x', '2x'], app.speed, (v) => app.speed = v),
+      _head2('Video', 18),
+      Padding(
+        padding: const EdgeInsets.only(left: 12),
+        child: Row(spacing: 14, children: [Expanded(child: T(Uri.decodeComponent((video ?? '').split(RegExp(r'[\\/]')).last.split('?').first), raw: true, w: 600, lines: 2, h: 1.35)), Btn('Change', h: 44, label: 'Change video', onTap: () => retry(true))]),
+      ),
+    ],
+  );
+
+  Widget _epsMenu(bool small) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(padding: const EdgeInsets.fromLTRB(8, 6, 8, 12), child: Row(children: [Expanded(child: h2('Episodes', 20)), if (!small) T('${episodes(eps.length)}   ', z: 14, c: grey)])),
+      Expanded(
+        child: ListView.builder(
+          padding: EdgeInsets.zero,
+          controller: ScrollController(initialScrollOffset: math.max(0, (at - 1) * 88.0)),
+          itemExtent: 88,
+          itemCount: eps.length,
+          itemBuilder: (_, i) {
+            final e = eps[i], on = e.n == ep, w = app.watched(widget.k, e.n), p = on ? t / dur * 100 : w?.p;
+            return Tap(
+              r: 14,
+              on: on,
+              label: tx('Episode ${e.inSeason}, ${e.name}', '第 ${e.inSeason} 集，${e.name}'),
+              onTap: () => on ? act(() => menu = _Menu.none) : go(e.n),
+              child: Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(color: wash(on ? .12 : 0), borderRadius: BorderRadius.circular(14)),
+                child: Row(
+                  children: [
+                    frame(Stack(fit: StackFit.expand, children: [Art(widget.k, still: e.still), if (p != null) Positioned(left: 7, right: 7, bottom: 6, child: bar(p))]), 70, w: 124, r: 9),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [T('${e.inSeason}. ${e.name}', w: 600, h: 1.3, lines: 2), const SizedBox(height: 3), T(on ? 'Playing now' : e.minutes > 0 ? mins(e.minutes) : '', z: 14, c: grey)],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    ],
+  );
+
+  Widget _menus(bool small, double w, double h) {
+    final list = menu == _Menu.eps;
+    final body = switch (menu) { _Menu.subs => _subsMenu(), _Menu.tune => _tuneMenu(), _Menu.eps => _epsMenu(small), _ => null };
+    final pad = list ? 14.0 : small ? 18.0 : 20.0;
+    final inner = body == null
+        ? null
+        : Glass(
+            r: 26,
+            heavy: true,
+            child: list ? Padding(padding: EdgeInsets.all(pad), child: body) : SingleChildScrollView(padding: EdgeInsets.all(pad), child: body),
+          );
+    final Widget panel;
+    if (inner == null) {
+      panel = const SizedBox(key: ValueKey(_Menu.none));
+    } else if (small) {
+      panel = Align(
+        key: ValueKey(menu),
+        alignment: Alignment.centerRight,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: SizedBox(
+            width: math.min(396, w - 24),
+            height: double.infinity,
+            child: Stack(fit: StackFit.expand, children: [inner, Positioned(right: 10, top: 10, child: _icon('x', 'Close', () => act(() => menu = _Menu.none), s: 44, z: 20, k: 2.2, fill: const Color(0xf246464e)))]),
+          ),
+        ),
+      );
+    } else {
+      panel = Align(
+        key: ValueKey(menu),
+        alignment: list ? Alignment.topRight : Alignment.bottomRight,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(40, 90, 40, list ? 40 : 158),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: menu == _Menu.subs ? 500 : 440, maxHeight: 640),
+            child: inner,
+          ),
+        ),
+      );
+    }
+    return Positioned.fill(
+      child: AnimatedSwitcher(
+        duration: ms(context, 220),
+        reverseDuration: ms(context, 140),
+        switchInCurve: settle,
+        layoutBuilder: (now, old) => Stack(fit: StackFit.expand, children: [for (final o in old) IgnorePointer(child: o), ?now]),
+        transitionBuilder: (c, a) => FadeTransition(
+          opacity: a,
+          child: ScaleTransition(scale: Tween(begin: .96, end: 1.0).animate(a), alignment: list ? Alignment.topRight : Alignment.bottomRight, child: c),
+        ),
+        child: panel,
+      ),
+    );
+  }
+
+  // Cards and notices
+
+  Widget _noteBar(double top) => Positioned(
+    left: 12,
+    right: 12,
+    top: top,
+    child: IgnorePointer(
+      child: AnimatedOpacity(
+        opacity: note.isEmpty ? 0 : 1,
+        duration: ms(context, 200),
+        child: Center(
+          child: note.isEmpty ? const SizedBox(height: 45) : Semantics(liveRegion: true, child: Glass(heavy: true, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13), child: T(note, w: 600)))),
+        ),
+      ),
+    ),
+  );
+
+  Widget _nextCard(bool small) {
+    final e = after!;
+    return SizedBox(
+      width: small ? 290 : 340,
+      child: Glass(
+        r: 22,
+        heavy: true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(height: small ? 100 : 180, child: Art(widget.k, still: e.still)),
+            Padding(
+              padding: small ? const EdgeInsets.fromLTRB(14, 11, 14, 14) : const EdgeInsets.fromLTRB(18, 16, 18, 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  T(tx('Next episode in ${math.max(0, (leaveAt - t).ceil())}s', '${math.max(0, (leaveAt - t).ceil())} 秒后播放下一集'), z: 14, c: grey),
+                  const SizedBox(height: 3),
+                  T('${e.inSeason}. ${e.name}', z: small ? 16 : 18, w: 700, ls: -.01, lines: 1),
+                  SizedBox(height: small ? 10 : 14),
+                  Row(spacing: 8, children: [Expanded(child: Btn('Play now', look: Look.white, h: 44, px: 8, onTap: () => go(e.n))), Expanded(child: Btn('Watch credits', h: 44, px: 8, onTap: () => act(() => next = false)))]),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Shown while a torrent's video is looked up.
+  Widget get _finding => Over(children: [
+    SizedBox.square(dimension: 44, child: CircularProgressIndicator(strokeWidth: 3, color: white, semanticsLabel: tr('Loading'))),
+    const SizedBox(height: 20),
+    T(app.torrents == 'TorBox' ? 'Asking TorBox for this video' : 'Looking for people sharing this', z: 16, a: TextAlign.center),
+    const SizedBox(height: 20),
+    Btn('Cancel', onTap: () => retry(true)),
+  ]);
+
+  Widget _ask(bool small) => Positioned.fill(
+    child: finding
+        ? _finding
+        : which != null
+        ? WhichFile(ep, which!, small: small, (x) {
+            app.parts[(widget.k, ep)] = x;
+            act(_load);
+          })
+        : ChooseVideo(ep, small: small, use),
+  );
+
+  Widget _fail(bool small) => Positioned.fill(
+    child: Semantics(
+      liveRegion: true,
+      child: ColoredBox(
+        color: const Color(0xcc050609),
+        child: Center(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(20, small ? 70 : 20, 20, 20),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Ic('alert', size: 44, stroke: 1.6, color: errorText),
+                  const SizedBox(height: 14),
+                  T('This ${ep == 0 ? 'movie' : 'episode'} won’t play right now', z: small ? 24 : 32, w: 700, ls: -.025, h: 1.15, a: TextAlign.center),
+                  const SizedBox(height: 12),
+                  T(trouble.isNotEmpty ? tr(trouble) : tx('Check that the file or link still works, and that you’re online. Your place at ${clock(t)} is kept.', '请检查文件或链接是否有效，以及网络是否正常。你的进度 ${clock(t)} 已保留。'), z: 16, c: const Color(0xffd9dae0), h: 1.5, a: TextAlign.center),
+                  const SizedBox(height: 24),
+                  Wrap(spacing: 12, runSpacing: 12, alignment: WrapAlignment.center, children: [Btn('Try again', look: Look.white, px: 28, onTap: retry), Btn('Choose another video', onTap: () => retry(true))]),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  // Watch party
+
+  Widget _uprightParty(Size s) {
+    final top = math.max(MediaQuery.paddingOf(context).top, 12.0);
+    return ColoredBox(
+      color: const Color(0xff141519),
+      child: Column(
+        children: [
+          Container(
+            color: const Color(0xff000000),
+            padding: EdgeInsets.only(top: top),
+            height: top + s.width * 9 / 16,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                _picture,
+                const Scrim([(0, Color(0xbf000000)), (.6, Color(0x1a000000)), (1, Color(0x73000000))]),
+                Positioned(left: 12, top: 10, child: Round('back', tx('Back to ${title.name}', '返回《${title.name}》'), () => Navigator.maybePop(context), s: 44)),
+                Center(child: Row(mainAxisSize: MainAxisSize.min, spacing: 26, children: [_jump('b10', 52, 32), _play(60, 28), _jump('f10', 52, 32)])),
+                Positioned(left: 16, right: 16, bottom: 6, child: _scrub(z: 13)),
+                _noteBar(8),
+              ],
+            ),
+          ),
+          Expanded(child: _chat(18)),
+        ],
+      ),
+    );
+  }
+
+  void post() {
+    final m = msg.text.trim();
+    if (m.isEmpty) return;
+    msg.clear();
+    room.say(m);
+  }
+
+  Widget _chat(double pad) {
+    final p = app.party!, who = here;
+    Widget small(String t, VoidCallback on, [Look look = Look.grey]) => Btn(t, h: 44, look: look, onTap: on);
+    Widget sub(String t) => Padding(padding: const EdgeInsets.only(top: 4), child: T(t, c: const Color(0xffc9cad1), h: 1.45));
+    return Column(
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(pad, pad, pad, 14),
+          child: SizedBox(
+            width: double.infinity,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: switch (head) {
+                _Head.normal => [
+                  Row(
+                    spacing: 8,
+                    children: [
+                      Expanded(child: h2('Watch party', 20)),
+                      small('Invite', () => setState(() => head = _Head.invite)),
+                      p.host ? small('End', () => setState(() => head = _Head.end)) : small('Leave', leaveParty),
+                    ],
+                  ),
+                  sub(who.isEmpty ? 'Just you so far' : andList(['You', ...who])),
+                ],
+                _Head.invite => [
+                  h2('Invite someone', 20),
+                  sub('They can join now and catch up to you.'),
+                  Padding(padding: const EdgeInsets.only(top: 12, bottom: 14), child: Semantics(label: p.code.split('').join(' '), excludeSemantics: true, child: T(spaced(p.code), raw: true, z: 30, w: 700, ls: .05, h: 1.2))),
+                  Row(
+                    spacing: 8,
+                    children: [
+                      _CopyBtn(key: const ValueKey('copy')),
+                      small('Done', () => setState(() => head = _Head.normal)),
+                    ],
+                  ),
+                ],
+                _Head.end => [
+                  h2('End the party?', 20),
+                  sub(tx('${who.isEmpty ? 'The code stops working.' : 'It stops for ${andList(who)} too.'} Everyone’s place is saved.', '${who.isEmpty ? '邀请码将失效。' : '${andList(who)}也会停止观看。'}所有人的进度都会保存。')),
+                  const SizedBox(height: 14),
+                  Row(spacing: 8, children: [small('End party', leaveParty, Look.white), small('Keep watching', () => setState(() => head = _Head.normal))]),
+                ],
+              },
+            ),
+          ),
+        ),
+        Expanded(
+          child: SingleChildScrollView(
+            reverse: true,
+            padding: EdgeInsets.symmetric(horizontal: pad),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 14,
+              children: [
+                if (who.isEmpty) const T('Friends appear here as they join.', z: 14, c: grey, a: TextAlign.center),
+                for (final x in p.said)
+                  if (x.who.isEmpty)
+                    T(x.text, raw: true, z: 13, c: grey, a: TextAlign.center)
+                  else if (!x.me)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 10,
+                      children: [
+                        ExcludeSemantics(child: Container(width: 34, height: 34, alignment: Alignment.center, decoration: BoxDecoration(color: tintOf(x.who), shape: BoxShape.circle), child: T(initial(x.who), raw: true, z: 14, w: 600))),
+                        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [T(x.who, raw: true, z: 13, w: 600, c: grey), const SizedBox(height: 3), T(x.text, raw: true, z: 16, h: 1.4)])),
+                      ],
+                    )
+                  else
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: FractionallySizedBox(
+                      widthFactor: .8,
+                      alignment: Alignment.centerRight,
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Container(padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 9), decoration: BoxDecoration(color: white, borderRadius: BorderRadius.circular(18)), child: T(x.text, raw: true, z: 16, c: ink, h: 1.35)),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(pad, 16, pad, pad),
+          child: Field(
+            null,
+            name: 'Message the party',
+            hint: 'Message',
+            ctrl: msg,
+            h: 48,
+            r: 24,
+            fs: 16,
+            tint: wash(.1),
+            onSubmit: (_) => post(),
+            trail: Padding(padding: const EdgeInsets.all(2), child: Round('send', 'Send', post, look: Look.white, s: 44)),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CopyBtn extends StatefulWidget {
+  const _CopyBtn({super.key});
+  @override
+  State<_CopyBtn> createState() => _CopyBtnState();
+}
+
+class _CopyBtnState extends State<_CopyBtn> {
+  bool done = false;
+  @override
+  Widget build(BuildContext context) => Btn(
+    done ? 'Copied' : 'Copy invite',
+    look: Look.white,
+    h: 44,
+    onTap: () {
+      copyInvite();
+      setState(() => done = true);
+    },
+  );
+}
+
+/// Position bar. Follows the finger exactly, and previews under the mouse.
+class _Scrubber extends StatefulWidget {
+  const _Scrubber(this.p, this.onSeek, {required this.label, required this.time, this.ahead = 0, this.preview = false});
+  final double p, ahead;
+  final ValueChanged<double> onSeek;
+  final String label;
+  final String Function(double) time;
+
+  /// Shows the time under the mouse.
+  final bool preview;
+  @override
+  State<_Scrubber> createState() => _ScrubberState();
+}
+
+class _ScrubberState extends State<_Scrubber> {
+  double? hover, drag;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (_, b) {
+      final w = b.maxWidth, p = (drag ?? widget.p).clamp(0.0, 1.0), peek = drag ?? hover;
+      double of(double x) => (x / w).clamp(0.0, 1.0);
+      void end() {
+        if (drag != null) widget.onSeek(drag!);
+        setState(() => drag = null);
+      }
+
+      return Semantics(
+        slider: true,
+        label: tr(widget.label, context),
+        value: widget.time(p),
+        increasedValue: widget.time(math.min(1, p + .02)),
+        decreasedValue: widget.time(math.max(0, p - .02)),
+        onIncrease: () => widget.onSeek(math.min(1, p + .02)),
+        onDecrease: () => widget.onSeek(math.max(0, p - .02)),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onHover: (e) => setState(() => hover = of(e.localPosition.dx)),
+          onExit: (_) => setState(() => hover = null),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapUp: (d) => widget.onSeek(of(d.localPosition.dx)),
+            onHorizontalDragStart: (d) => setState(() => drag = of(d.localPosition.dx)),
+            onHorizontalDragUpdate: (d) => setState(() => drag = of(d.localPosition.dx)),
+            onHorizontalDragEnd: (_) => end(),
+            onHorizontalDragCancel: end,
+            child: SizedBox(
+              height: 44,
+              child: Stack(
+                clipBehavior: Clip.none,
+                alignment: Alignment.centerLeft,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(3),
+                    child: SizedBox(
+                      height: 6,
+                      width: w,
+                      child: Stack(children: [Positioned.fill(child: ColoredBox(color: wash(.26))), SizedBox(width: w * widget.ahead.clamp(p, 1.0), height: 6, child: ColoredBox(color: wash(.3))), SizedBox(width: w * p, height: 6, child: const ColoredBox(color: red))]),
+                    ),
+                  ),
+                  Positioned(left: w * p - 8, child: Container(width: 16, height: 16, decoration: const BoxDecoration(color: white, shape: BoxShape.circle, boxShadow: [BoxShadow(color: Color(0x80000000), blurRadius: 5, offset: Offset(0, 1))]))),
+                  if (widget.preview && peek != null)
+                    Positioned(
+                      left: (w * peek - 96).clamp(0, math.max(0, w - 192)),
+                      bottom: 40,
+                      width: 192,
+                      child: IgnorePointer(
+                        child: Text(widget.time(peek), textAlign: TextAlign.center, style: ts(15, w: 600, sh: const [Shadow(blurRadius: 4, offset: Offset(0, 1))])),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+/// Thin line for volume and darkness.
+class _Line extends StatelessWidget {
+  const _Line(this.p, this.onSet, {required this.label});
+  final double p;
+  final ValueChanged<double> onSet;
+  final String label;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (_, b) {
+      void put(double x) => onSet((x / b.maxWidth).clamp(0.0, 1.0));
+      return Semantics(
+        slider: true,
+        label: tr(label, context),
+        value: '${(p * 100).round()}%',
+        increasedValue: '${(math.min(1, p + .1) * 100).round()}%',
+        decreasedValue: '${(math.max(0, p - .1) * 100).round()}%',
+        onIncrease: () => onSet(math.min(1, p + .1)),
+        onDecrease: () => onSet(math.max(0, p - .1)),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (d) => put(d.localPosition.dx),
+            onHorizontalDragUpdate: (d) => put(d.localPosition.dx),
+            child: SizedBox(
+              height: 44,
+              child: Center(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(2),
+                  child: SizedBox(
+                    height: 4,
+                    child: Stack(children: [Positioned.fill(child: ColoredBox(color: wash(.3))), Positioned.fill(child: Align(alignment: Alignment.centerLeft, child: FractionallySizedBox(widthFactor: p.clamp(0, 1), child: const ColoredBox(color: white, child: SizedBox.expand()))))]),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}

@@ -58,3 +58,8 @@ app.*.map.json
 /hyflix-android-tv.apk
 /hyflix-projector.apk
 dist/
+
+# Backend tools
+node_modules/
+.env
+.env.local

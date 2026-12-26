@@ -1,130 +1,190 @@
-import 'dart:io';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'desktop_init.dart';
-import 'services/media_init.dart';
-import 'core/app_keys.dart';
-import 'core/theme.dart';
-import 'services/party_service.dart';
-import 'widgets/party_badge.dart';
-import 'widgets/party_sheet.dart';
-import 'widgets/party_ui.dart';
-import 'pages/splash_page.dart';
-import 'pages/auth_page.dart';
-import 'services/auth_service.dart';
-import 'services/download_service.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:window_manager/window_manager.dart';
+import 'account.dart';
+import 'save.dart';
+import 'screens/auth.dart';
+import 'screens/player.dart';
+import 'screens/title.dart';
+import 'shell.dart';
+import 'splash.dart';
+import 'state.dart';
+import 'ui.dart';
 
-import 'services/api_service.dart';
-import 'services/watchlist_service.dart';
-
-import 'config/memory_profile.dart';
-
-final RouteObserver<ModalRoute<void>> routeObserver = RouteObserver<ModalRoute<void>>();
-
-/// Custom HttpOverrides to handle legacy Android (e.g. Android 6.0 Marshmallow / Lumos Projector)
-/// where modern Root CA certificates (like Let's Encrypt ISRG Root X1) may be outdated or missing.
-class HyflixHttpOverrides extends HttpOverrides {
-  @override
-  HttpClient createHttpClient(SecurityContext? context) {
-    return super.createHttpClient(context)
-      ..badCertificateCallback = (X509Certificate cert, String host, int port) => true;
-  }
-}
-
-void main() async {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
-  // Initialize Standard Memory Profile
-  MemoryProfile.init(isProjector: false);
-
-  if (!kIsWeb) {
-    HttpOverrides.global = HyflixHttpOverrides();
+  MediaKit.ensureInitialized();
+  if (isDesktopOs) {
+    await windowManager.ensureInitialized();
+    await windowManager.setMinimumSize(const Size(400, 640));
+    await windowManager.setTitle('HYFLIX');
   }
-
-  // Force traditional focus highlight mode so focus rings are ALWAYS visible on TV/Projector
-  FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
-
-  await initDesktopWindow();
-
-  ensureMediaKitInitialized();
-  await ApiService.init();
-  await AuthService.init();
-  await WatchlistService().init();
-  await DownloadService().init();
-  runApp(const HyflixApp());
+  // Before anyone signs in, start in the device's language.
+  if (WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'zh') app.language = '简体中文';
+  // Other devices may have changed something while this one was away.
+  AppLifecycleListener(onResume: () => saver.sync().ignore());
+  runApp(Hyflix(start: account.start()));
 }
 
-class HyflixApp extends StatefulWidget {
-  const HyflixApp({super.key});
+class Hyflix extends StatelessWidget {
+  const Hyflix({super.key, this.start});
+
+  /// Shows the logo until this is done. Without it the app is there at once.
+  final Future<void>? start;
 
   @override
-  State<HyflixApp> createState() => _HyflixAppState();
+  Widget build(BuildContext context) {
+    openTitle = (c, k) => Navigator.of(c).push(pageRoute(TitlePage(k)));
+    openPlayer = showPlayer;
+    return ValueListenableBuilder(
+      valueListenable: chinese,
+      builder: (_, cn, _) => MaterialApp(
+      locale: cn ? const Locale('zh', 'CN') : const Locale('en'),
+      supportedLocales: const [Locale('en'), Locale('zh', 'CN')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      title: 'HYFLIX',
+      navigatorKey: nav,
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        brightness: Brightness.dark,
+        fontFamily: 'Inter',
+        scaffoldBackgroundColor: bg,
+        colorScheme: const ColorScheme.dark(primary: white, surface: panel),
+        splashFactory: NoSplash.splashFactory,
+        textSelectionTheme: const TextSelectionThemeData(cursorColor: white, selectionColor: Color(0x66ffffff), selectionHandleColor: white),
+        tooltipTheme: TooltipThemeData(
+          waitDuration: const Duration(milliseconds: 350),
+          textStyle: ts(14, w: 600),
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+          decoration: BoxDecoration(color: const Color(0xf01a1a1f), borderRadius: BorderRadius.circular(12), border: Border.all(color: wash(.12))),
+        ),
+      ),
+      scrollBehavior: const _Quiet(),
+      builder: (context, child) {
+        final page = MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.35, // shortcut: rows and buttons have fixed heights beyond this, revisit with a large-text pass
+        child: DefaultTextStyle(
+          style: ts(15),
+          child: ListenableBuilder(
+            listenable: app,
+            // The sign-in page has its own smaller sizes.
+            builder: (_, inside) => Zoom(app.signedIn ? zoom : 1, child: inside!),
+            child: Stack(children: [child!, const ToastHost()]),
+          ),
+        ),
+      );
+        return start == null ? page : Splash(start!, child: page);
+      },
+      home: ListenableBuilder(listenable: app, builder: (_, _) => app.signedIn ? const Shell() : const Auth()),
+      ),
+    );
+  }
 }
 
-class _HyflixAppState extends State<HyflixApp> {
-  bool _isLoggedIn = AuthService.isLoggedIn;
+/// No scrollbars over artwork.
+class _Quiet extends MaterialScrollBehavior {
+  const _Quiet();
+  @override
+  Widget buildScrollbar(BuildContext context, Widget child, ScrollableDetails details) => child;
+}
+
+/// One short notice at a time, with Undo when there is something to undo.
+class ToastHost extends StatefulWidget {
+  const ToastHost({super.key});
+  @override
+  State<ToastHost> createState() => _ToastHostState();
+}
+
+class _ToastHostState extends State<ToastHost> with SingleTickerProviderStateMixin {
+  /// Runs for as long as the notice stays up.
+  late final AnimationController life;
+  Toast? last;
 
   @override
   void initState() {
     super.initState();
-    PartyService.onRoomLive = (session) {
-      final ctx = appNavigatorKey.currentContext;
-      if (ctx != null) openPartyShow(ctx, session);
-    };
-    PartyService.announce = (message) {
-      appMessengerKey.currentState?.showSnackBar(
-        SnackBar(content: Text(message), duration: const Duration(seconds: 3)),
-      );
-    };
-    AuthService.addAuthListener((loggedIn) {
-      if (mounted) setState(() => _isLoggedIn = loggedIn);
-    });
+    life = AnimationController(vsync: this)..addStatusListener((s) => s == AnimationStatus.completed ? app.toast.value = null : null);
+    app.toast.addListener(changed);
+  }
+
+  void changed() {
+    final t = app.toast.value;
+    if (t != null) {
+      last = t;
+      life
+        ..duration = Duration(milliseconds: t.undo == null ? 2600 : 8000)
+        ..forward(from: 0);
+    } else {
+      life.stop();
+    }
+    setState(() {});
   }
 
   @override
   void dispose() {
-    AuthService.removeAuthListener((loggedIn) {
-      if (mounted) setState(() => _isLoggedIn = loggedIn);
-    });
+    app.toast.removeListener(changed);
+    life.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'HYFLIX',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.darkTheme,
-      navigatorKey: appNavigatorKey,
-      scaffoldMessengerKey: appMessengerKey,
-      // The party badge sits above every page for as long as a party is active.
-      builder: (context, child) => Stack(
-        children: [
-          child ?? const SizedBox.shrink(),
-          const Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: PartyGlobalStatus(),
+    final on = app.toast.value != null, t = last, f = Fit(context);
+    return Positioned(
+      left: 16,
+      right: 16,
+      bottom: (f.desk ? 32 : 100 + f.pads.bottom) + (app.party == null ? 0 : 80),
+      child: IgnorePointer(
+        ignoring: !on,
+        child: AnimatedOpacity(
+          opacity: on ? 1 : 0,
+          duration: ms(context, 200),
+          child: AnimatedSlide(
+            offset: Offset(0, on ? 0 : .3),
+            duration: ms(context, 300),
+            curve: settle,
+            child: Center(
+              child: t == null
+                  ? const SizedBox()
+                  : Material(
+                      type: MaterialType.transparency,
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Glass(
+                          r: 27,
+                          heavy: true,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 52),
+                            child: Padding(
+                              padding: EdgeInsets.fromLTRB(22, 4, t.undo == null ? 22 : 5, 4),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(child: T(t.text, z: 16, w: 600)),
+                                  if (t.undo != null) ...[
+                                    const SizedBox(width: 16),
+                                    Btn(
+                                      'Undo',
+                                      look: Look.white,
+                                      h: 44,
+                                      onTap: () {
+                                        t.undo!();
+                                        app.toast.value = null;
+                                      },
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+            ),
           ),
-          Positioned(
-            top: 0,
-            right: 0,
-            child: SafeArea(child: const PartyBadge()),
-          ),
-        ],
+        ),
       ),
-      shortcuts: {
-        ...WidgetsApp.defaultShortcuts,
-        const SingleActivator(LogicalKeyboardKey.select): const ActivateIntent(),
-        const SingleActivator(LogicalKeyboardKey.gameButtonA): const ActivateIntent(),
-        const SingleActivator(LogicalKeyboardKey.enter): const ActivateIntent(),
-        const SingleActivator(LogicalKeyboardKey.numpadEnter): const ActivateIntent(),
-        const SingleActivator(LogicalKeyboardKey.space): const ActivateIntent(),
-      },
-      navigatorObservers: [routeObserver],
-      home: _isLoggedIn ? const SplashPage() : const AuthPage(),
     );
   }
 }
