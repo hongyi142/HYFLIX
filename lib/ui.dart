@@ -64,7 +64,8 @@ Widget h2(String t, [double z = 22]) => Semantics(header: true, child: T(t, z: z
 
 // ---------- Layout
 
-bool get isDesktopOs => Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+/// In a browser, the computer or phone it runs on.
+bool get isDesktopOs => kIsWeb ? const {TargetPlatform.windows, TargetPlatform.macOS, TargetPlatform.linux}.contains(defaultTargetPlatform) : Platform.isWindows || Platform.isMacOS || Platform.isLinux;
 
 /// Everything after signing in is drawn at this size, like zooming a web page.
 /// A mouse needs less room than a thumb. Tests change it to try both.
@@ -874,8 +875,13 @@ Future<void> choose(BuildContext context, String title, List<(String, String?)> 
     );
   }
   final box = context.findRenderObject()! as RenderBox, screen = MediaQuery.sizeOf(context), p = box.localToGlobal(Offset.zero) / zoom;
-  const w = 320.0;
-  final right = p.dx + box.size.width / 2 > screen.width / 2, h = 60.0 + items.length * 54, below = p.dy + box.size.height + 8 + h < screen.height;
+  const w = 320.0, gap = 8.0, edge = 16.0;
+  final right = p.dx + box.size.width / 2 > screen.width / 2;
+  // Grow toward whichever side has more room, and scroll when the list is too long for it.
+  final belowRoom = screen.height - (p.dy + box.size.height) - gap - edge, aboveRoom = p.dy - gap - edge;
+  final want = 60.0 + items.length * 54, h = math.min(want, math.max(120.0, math.max(belowRoom, aboveRoom)));
+  final below = belowRoom >= h || belowRoom >= aboveRoom;
+  final top = math.max(edge, math.min(screen.height - edge - h, below ? p.dy + box.size.height + gap : p.dy - gap - h));
   return showGeneralDialog<void>(
     context: context,
     barrierDismissible: true,
@@ -887,10 +893,15 @@ Future<void> choose(BuildContext context, String title, List<(String, String?)> 
         Positioned(
           left: right ? null : p.dx,
           right: right ? screen.width - p.dx - box.size.width : null,
-          top: below ? p.dy + box.size.height + 8 : null,
-          bottom: below ? null : screen.height - p.dy + 8,
+          top: top,
           width: w,
-          child: Material(type: MaterialType.transparency, child: Glass(heavy: true, child: Padding(padding: const EdgeInsets.all(10), child: list(c)))),
+          child: Material(
+            type: MaterialType.transparency,
+            child: Glass(
+              heavy: true,
+              child: ConstrainedBox(constraints: BoxConstraints(maxHeight: h), child: SingleChildScrollView(padding: const EdgeInsets.all(10), child: list(c))),
+            ),
+          ),
         ),
       ],
     ),
@@ -922,10 +933,12 @@ void playTitle(BuildContext c, String k) => openPlayer(c, k, app.resume(k)?.ep ?
 String resumeLabel(String k) {
   final w = app.resume(k);
   if (w == null) return 'Play';
+  if (w.ep > 0 && w.p == 0) return tx('Play ${epShort(k, w.ep)}', '播放${epShort(k, w.ep)}');
   return w.ep == 0 ? 'Resume' : tx('Resume ${epShort(k, w.ep)}', '续播${epShort(k, w.ep)}');
 }
 
 String leftOf(Watch w) {
+  if (w.p == 0) return mins(minutesOf(w.k, w.ep));
   final m = mins(math.max(1, (minutesOf(w.k, w.ep) * (100 - w.p) / 100).round()));
   return tx('$m left', '剩余 $m');
 }

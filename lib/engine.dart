@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart' hide Track;
 import 'package:media_kit_video/media_kit_video.dart';
+import 'cues.dart';
 import 'ui.dart' show isDesktopOs;
+import 'web/device.dart' if (dart.library.js_interop) 'web/browser.dart';
 
 /// A subtitle, sound or picture track inside a video.
 class Track {
@@ -36,13 +39,16 @@ abstract class Engine extends ChangeNotifier {
   void volume(double x);
   void delaySubs(double seconds);
   void pickSubs(Track? first, Track? second);
+
+  /// Adds a subtitle file to the video, in a browser its text. It turns up in [subs] under [title].
+  Future<void> addSubs(String path, String lang, String title);
   void pickAudio(Track? x);
   void pickPicture(Track? x);
   Widget view();
 }
 
 /// Swapped out in tests.
-Engine Function() newEngine = _Mpv.new;
+Engine Function() newEngine = kIsWeb ? _Web.new : _Mpv.new;
 
 bool _names(Track s, String codes, String words) => RegExp('^($codes)([-_]|\$)', caseSensitive: false).hasMatch(s.lang) || RegExp('$words|(^|[ ._\\-\\[(])($codes)([ ._\\-\\])]|\$)', caseSensitive: false).hasMatch(s.title);
 bool isEnglish(Track s) => _names(s, 'en|eng', 'english|英文|英语');
@@ -113,7 +119,7 @@ class _Mpv extends Engine {
         });
       }),
       // Small faults are reported here too, so it only counts if nothing has loaded.
-      s.error.listen((_) => dur == 0 ? _fail() : null),
+      s.error.listen((e) => dur == 0 && !_waits(e) ? _fail() : null),
     ];
   }
 
@@ -131,6 +137,9 @@ class _Mpv extends Engine {
     if (!_gone) notifyListeners();
   }
 
+  /// Browsers may want a press before they play with sound. The video itself is fine then.
+  bool _waits(String e) => kIsWeb && RegExp(r'play\(\)|not allowed|interact|abort', caseSensitive: false).hasMatch(e);
+
   void _fail() => _set(() => failed = true);
 
   void _shape() {
@@ -144,12 +153,12 @@ class _Mpv extends Engine {
   }
 
   Future<void> _prop(String k, String v) async {
-    if (!_gone) await (_p.platform as NativePlayer).setProperty(k, v);
+    if (!_gone) await setMpv(_p, k, v);
   }
 
   Future<void> _marks() async {
     try {
-      final (i, c) = marksIn(jsonDecode(await (_p.platform as NativePlayer).getProperty('chapter-list')) as List, dur);
+      final (i, c) = marksIn(jsonDecode(await getMpv(_p, 'chapter-list')) as List, dur);
       _set(() {
         intro = i;
         credits = c;
@@ -215,6 +224,11 @@ class _Mpv extends Engine {
   }
 
   @override
+  Future<void> addSubs(String path, String lang, String title) async {
+    if (!_gone) await tellMpv(_p, ['sub-add', path, 'auto', title, lang]);
+  }
+
+  @override
   void pickAudio(Track? x) => _p.setAudioTrack(x == null ? AudioTrack.auto() : AudioTrack(x.id, null, null)).ignore();
   @override
   void pickPicture(Track? x) => _p.setVideoTrack(x == null ? VideoTrack.auto() : VideoTrack(x.id, null, null)).ignore();
@@ -232,4 +246,61 @@ class _Mpv extends Engine {
     _p.dispose().ignore();
     super.dispose();
   }
+}
+
+/// The browser's own player. It starts at 0 and knows nothing of subtitle files, so both are done here.
+/// shortcut: one picture and one sound track, hls.js picks the picture size. Offer them when people ask.
+class _Web extends _Mpv {
+  _Web() {
+    _on.add(_p.stream.duration.listen((x) {
+      if (x == Duration.zero || pictures.isNotEmpty) return;
+      final from = _from / 100 * dur;
+      if (from > 1) seek(from);
+      _set(() => pictures = [Track('1', height: height)]);
+    }));
+    _on.add(_p.stream.position.listen((_) => _say()));
+  }
+
+  double _from = 0, _delay = 0;
+  final _files = <String, List<Cue>>{};
+  List<String> _picked = const [];
+
+  void _say() {
+    String now(int i) => i < _picked.length ? cueAt(_files[_picked[i]] ?? const [], t - _delay) : '';
+    final a = now(0), b = now(1);
+    if (a != lines[0] || b != lines[1]) _set(() => lines = [a, b]);
+  }
+
+  @override
+  void open(String src, double from, {bool slow = false}) {
+    _from = from.clamp(0, 99);
+    super.open(src, from, slow: slow);
+  }
+
+  @override
+  void delaySubs(double s) {
+    _delay = s;
+    _say();
+  }
+
+  @override
+  void pickSubs(Track? a, Track? b) {
+    _picked = [?a?.id, ?b?.id];
+    _say();
+  }
+
+  @override
+  Future<void> addSubs(String path, String lang, String title) async {
+    _files[title] = cuesIn(path);
+    _set(() => subs = [...subs, Track(title, lang: lang, title: title)]);
+  }
+
+  /// Otherwise the browser's video takes every press meant for the player.
+  @override
+  Widget view() => IgnorePointer(child: super.view());
+
+  @override
+  void pickAudio(Track? x) {}
+  @override
+  void pickPicture(Track? x) {}
 }

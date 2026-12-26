@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+import 'package:http/http.dart' as http;
 import 'data.dart';
 import 'state.dart';
 
@@ -13,6 +13,8 @@ typedef Query = Map<String, String>;
 class Api {
   /// Swapped out in tests.
   Future<Json> Function(Query q) ask = _http;
+  Future<Json> Function(Query q) askSource = _source;
+  Future<Json> Function(Query q) askSubs = _subs;
 
   final _got = <String, (DateTime, Json)>{};
   final _busy = <String, Future<Json>>{};
@@ -43,6 +45,12 @@ class Api {
   /// Everything about one title.
   Future<Json> title(String k) => get({'page': 'title', 'k': k});
 
+  /// Videos and torrents from the built-in sources.
+  Future<Json> source(Query q) => askSource(q);
+
+  /// A subtitle from the internet: its text and kind, and where to go on for another one.
+  Future<Json> subs(Query q) => askSubs(q);
+
   bool get waiting => _busy.isNotEmpty;
 
   /// Loads what the library mentions. Keeps trying while the connection is down.
@@ -72,11 +80,14 @@ class Api {
 
 final api = Api();
 
-final _client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+final _client = http.Client();
 
-Future<Json> _http(Query q) => () async {
-  final r = await (await _client.getUrl(Uri.parse('$server/functions/v1/tmdb').replace(queryParameters: q))..headers.set('apikey', serverKey)).close();
-  final body = await r.transform(utf8.decoder).join();
-  if (r.statusCode != 200) throw HttpException('Server answered ${r.statusCode}');
-  return jsonDecode(body) as Json;
-}().timeout(const Duration(seconds: 25));
+Future<Json> _http(Query q) => _fetch('tmdb', q, const Duration(seconds: 25));
+Future<Json> _source(Query q) => _fetch('sources', q, const Duration(seconds: 45));
+Future<Json> _subs(Query q) => _fetch('subs', q, const Duration(seconds: 60));
+
+Future<Json> _fetch(String name, Query q, Duration limit) => () async {
+  final r = await _client.get(Uri.parse('$server/functions/v1/$name').replace(queryParameters: q), headers: {'apikey': serverKey});
+  if (r.statusCode != 200) throw http.ClientException('Server answered ${r.statusCode}');
+  return jsonDecode(utf8.decode(r.bodyBytes)) as Json;
+}().timeout(limit);

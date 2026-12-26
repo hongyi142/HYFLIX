@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart' hide Title;
 import '../data.dart';
 import '../shell.dart';
@@ -350,7 +351,7 @@ class _LibraryState extends State<Library> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(padding: EdgeInsets.symmetric(horizontal: f.x), child: h1('Library', f.pick(30, 38, 36))),
-        if (!any) _empty(f, 'plus', 'Your library starts here', 'Movies and shows you save, download or watch will appear here.', 'Find something to watch'),
+        if (!any) _empty(f, 'plus', 'Your library starts here', kIsWeb ? 'Movies and shows you save or watch will appear here.' : 'Movies and shows you save, download or watch will appear here.', 'Find something to watch'),
         if (app.dl.items.isNotEmpty) Shelf('Downloads', mt: p ? 14 : 20, onTitle: () => to(_V.down), [for (final c in down) _card(c, p ? 250 : 340, p ? 141 : 191, p ? 15 : 16)]),
         if (app.list.isNotEmpty) Shelf('My List', mt: p ? 24 : 32, onTitle: () => to(_V.list), [for (final c in list) _card(c, p ? 128 : 184, p ? 190 : 272, p ? 14 : 15)]),
         if (app.hist.isNotEmpty) Shelf(tx('History', '观看记录'), mt: p ? 24 : 36, onTitle: () => to(_V.hist), [for (final c in hist) _card(c, p ? 220 : 300, p ? 124 : 169, p ? 14 : 15)]),

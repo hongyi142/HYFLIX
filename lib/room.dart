@@ -220,7 +220,11 @@ class Room {
         final t = m['t'], ep = m['ep'];
         if (t is! num || !t.isFinite || t < 0 || ep is! int || ep < 0 || ep > 9999) return;
         if (what == 'beat' && from != _host) return;
-        if (p.ep != ep) {
+        // One that isn't in this list would leave everyone waiting for it.
+        final all = episodesOf(p.k).length;
+        if (p.k[0] == 'm' ? ep != 0 : ep == 0 || all > 0 && ep > all) return;
+        // A beat sent just before a change of episode is old news. The player sorts that out.
+        if (p.ep != ep && (what != 'beat' || follow == null)) {
           app.update(() => p.ep = ep);
           if (p.host) _show();
         }

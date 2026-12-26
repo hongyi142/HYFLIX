@@ -1,17 +1,22 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart' hide Title;
 import 'package:supabase_flutter/supabase_flutter.dart' show AuthException;
+import 'package:url_launcher/url_launcher.dart' show launchUrl;
 import '../account.dart';
 import '../shell.dart';
 import '../api.dart';
 import '../fetch.dart';
+import '../source.dart';
 import '../state.dart';
 import '../torrent.dart';
 import '../ui.dart';
 import 'library.dart' show gb, usedMb;
 
-const _sections = ['Account', 'Playback', 'Subtitles', 'Filters', 'Downloads', 'Torrents', 'Language'];
+/// Browsers can't download or open torrents.
+const _sections = ['Account', 'Playback', if (!kIsWeb) 'Sources', 'Subtitles', 'Filters', if (!kIsWeb) 'Downloads', 'Language'];
 const subSizes = {'Small': .8, 'Medium': 1.0, 'Large': 1.25};
 
 /// Seven sections. Everything edits in place. Phones start from the list.
@@ -122,7 +127,7 @@ class _SettingsState extends State<Settings> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([app, app.dl]),
+    listenable: Listenable.merge([app, app.dl, chinese]),
     builder: (context, _) {
       final f = Fit(context), s = sec ?? 'Account';
       if (f.desk) {
@@ -198,7 +203,7 @@ class _SettingsState extends State<Settings> {
   );
 
   Widget _list(Fit f) {
-    final vals = {'Account': app.email, 'Playback': app.quality, 'Subtitles': app.sub, 'Filters': app.advancedFilters ? 'Advanced' : 'Modern', 'Downloads': app.dlQuality, 'Torrents': app.torrents, 'Language': app.language};
+    final vals = {'Account': app.email, 'Playback': kIsWeb ? '' : app.quality, 'Sources': app.sourceOrder, 'Subtitles': app.sub, 'Filters': app.advancedFilters ? 'Advanced' : 'Modern', 'Downloads': app.dlQuality, 'Language': app.language};
     return _group([
       for (final n in _sections)
         Tap(
@@ -283,6 +288,17 @@ class _SettingsState extends State<Settings> {
       ),
   ]);
 
+  Future<void> _folder() async {
+    try {
+      final at = await getDirectoryPath(initialDirectory: await Directory(app.dl.folder).exists() ? app.dl.folder.replaceAll('/', r'\') : null, confirmButtonText: tr('Save here'));
+      if (at == null) return;
+      await app.dl.moveTo(at);
+      app.say(app.dl.items.isEmpty ? 'Download folder changed' : 'New downloads go there. The ones you have stay where they are.');
+    } on Trouble catch (e) {
+      app.say(e.text);
+    }
+  }
+
   void _later() => app.say('Not available yet');
 
   // ---------- Sections
@@ -290,7 +306,7 @@ class _SettingsState extends State<Settings> {
   List<Widget> _body(String s, Fit f) => switch (s) {
     'Account' => _account(f),
     'Playback' => [
-      _group([
+      if (!kIsWeb) _group([
         _row(f, 'Video quality', 'Auto picks the best your connection can hold.', _seg(f, const ['Auto', '4K', '1080p', '720p'], app.quality, (v) => app.quality = v, 330), stack: true),
         _row(f, 'Audio', 'Used when a show has both.', _seg(f, const ['Original', 'English dub'], app.audio, (v) => app.audio = v, 250), stack: true),
       ], 8),
@@ -299,10 +315,10 @@ class _SettingsState extends State<Settings> {
         _row(f, 'Skip intros', 'Jumps past them without asking.', Switcher('Skip intros', app.skipIntros, (v) => app.update(() => app.skipIntros = v))),
       ]),
     ],
+    'Sources' => _sources(f),
     'Subtitles' => _subtitles(f),
     'Filters' => _filters(f),
     'Downloads' => _downloads(f),
-    'Torrents' => _torrents(f),
     _ => [
       const T('Changes menus and show titles. Subtitles and audio have their own settings.', z: 16, w: 400, c: mute, h: 1.5),
       _picks(f, const ['English', '简体中文'], app.language, (v) {
@@ -337,6 +353,7 @@ class _SettingsState extends State<Settings> {
             : _row(f, 'Password', null, Btn('Change', h: 44, label: 'Change password', onTap: () => open('pass'))),
       ]),
       if (f.desk) _group([_row(f, 'Watch party', 'Got a code from a friend? Join them here.', Btn('Enter code', h: 44, onTap: () => goTo(context, Section.party)))]),
+      if (kIsWeb) _group([_row(f, 'HYFLIX app', 'For downloads and torrents.', Btn('Get the app', h: 44, onTap: () => launchUrl(Uri.base.resolve('/download/'), webOnlyWindowName: '_self')))]),
       Padding(padding: const EdgeInsets.only(top: 20), child: Align(alignment: Alignment.centerLeft, child: Btn('Sign out', onTap: account.signOut))),
       _group([
         edit == 'gone'
@@ -498,37 +515,116 @@ class _SettingsState extends State<Settings> {
       ),
       _group([
         _row(f, 'Download quality', '720p uses about half the space of 1080p.', _seg(f, const ['1080p', '720p', '480p'], app.dlQuality, (v) => app.dlQuality = v, 270), stack: true),
-        if (p) _row(f, 'Download on Wi-Fi only', 'Waits instead of using mobile data.', Switcher('Download on Wi-Fi only', app.wifiOnly, (v) => app.update(() => app.wifiOnly = v))) else _row(f, 'Save to', Platform.isWindows ? 'Videos, HYFLIX' : 'Inside HYFLIX', Btn('Change', h: 44, label: 'Change download folder', onTap: _later)),
-        _row(f, 'Remove watched episodes', 'Deletes each download a day after you finish it.', Switcher('Remove watched episodes', app.cleanUp, (v) => app.update(() => app.cleanUp = v))),
+        if (p) _row(f, 'Download on Wi-Fi only', 'Waits instead of using mobile data.', Switcher('Download on Wi-Fi only', app.wifiOnly, (v) => app.update(() => app.wifiOnly = v))) else if (Platform.isWindows)
+          _row(f, 'Save to', app.dl.folder.isEmpty ? 'Videos, HYFLIX' : app.dl.folder.replaceAll('/', r'\'), Btn('Change', h: 44, label: 'Change download folder', onTap: _folder))
+        else
+          // shortcut: Macs only let the app into a chosen folder until it closes, add bookmarks to offer Change there.
+          _row(f, 'Save to', 'Inside HYFLIX', const SizedBox()),
+        _row(f, 'Remove watched episodes', 'Deletes each download a day after you finish it.', Switcher('Remove watched episodes', app.cleanUp, (v) {
+          app.update(() => app.cleanUp = v);
+          app.tidy();
+        })),
       ]),
     ];
   }
 
-  List<Widget> _torrents(Fit f) => [
-    const T('For magnet links and torrent files you add yourself.', z: 16, w: 400, c: mute, h: 1.5),
-    _group([
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _row(f, 'Stream torrents', null, _seg(f, const ['Off', 'Direct', 'TorBox'], app.torrents, (v) => app.torrents = v, 300), stack: true),
-          if (app.torrents == 'Direct')
-            Padding(
-              padding: EdgeInsets.fromLTRB(f.phone ? 16 : 22, 0, f.phone ? 16 : 22, 20),
-              child: const Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [Ic('warn', stroke: 2, color: Color(0xffffd9a0)), SizedBox(width: 9), Expanded(child: T('Direct shows your internet address to others sharing the same file. TorBox keeps it hidden from them.', c: Color(0xffffd9a0), h: 1.5))],
+  List<Widget> _sources(Fit f) {
+    final on = [for (final (id, _) in vodSites) if (app.vodEnabled(id)) id];
+    final pref = on.contains(app.vodFirst) ? app.vodFirst : '';
+    final prefName = pref.isEmpty ? 'Any' : [for (final (id, name) in vodSites) if (id == pref) name].first;
+    final off = app.torrents == 'Off';
+    final why = switch (app.sourceOrder) {
+      'Torrents' when off => 'Torrents are off, so the video sites are used. Turn on Stream torrents below.',
+      'Torrents' => 'Torrents first, then the video sites.',
+      'Video sites' when off => 'Only the video sites are used, because torrents are off.',
+      'Video sites' => 'The video sites first, then torrents.',
+      _ => 'Video sites for Chinese titles, torrents for other titles.',
+    };
+    Future<void> pick(BuildContext c) => choose(c, 'Preferred video site', [('Any', null), for (final (id, name) in vodSites) if (on.contains(id)) (name, null)], prefName, (v) {
+      app.update(() {
+        app.vodFirst = v == 'Any' ? '' : [for (final (id, name) in vodSites) if (name == v) id].firstOrNull ?? '';
+        app.found.clear();
+      });
+    });
+    Widget caption(String title, String? status) => Padding(
+      padding: const EdgeInsets.fromLTRB(4, 26, 4, 8),
+      child: Row(children: [Expanded(child: T(title, z: 13, w: 600, c: mute, ls: .02)), if (status != null && status.isNotEmpty) T(status, z: 13, w: 500, c: mute, ls: .02)]),
+    );
+    return [
+      const T('Choose where videos come from. If the first one has nothing, the next one is tried.', z: 16, w: 400, c: mute, h: 1.5),
+      _group([
+        _row(f, 'Default source', why, _seg(f, const ['Automatic', 'Torrents', 'Video sites'], app.sourceOrder, (v) {
+          app.sourceOrder = v;
+          app.found.clear();
+        }, 390), stack: true),
+      ], 16),
+      caption('Torrents', app.torrents),
+      _group([
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _row(f, 'Stream torrents', 'Used for magnet links, torrent files and the torrent add-ons.', _seg(f, const ['Off', 'Direct', 'TorBox'], app.torrents, (v) {
+              app.torrents = v;
+              app.found.clear();
+            }, 300), stack: true),
+            if (app.torrents == 'Direct')
+              Padding(
+                padding: EdgeInsets.fromLTRB(f.phone ? 16 : 22, 0, f.phone ? 16 : 22, 20),
+                child: const Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [Ic('warn', stroke: 2, color: Color(0xffffd9a0)), SizedBox(width: 9), Expanded(child: T('Direct shows your internet address to others sharing the same file. TorBox keeps it hidden from them.', c: Color(0xffffd9a0), h: 1.5))],
+                ),
               ),
+            if (app.torrents == 'TorBox')
+              edit == 'key'
+                  ? _form(f, 'Add your TorBox key', [_in('Key', a, hide: true, focus: true)], busy ? 'Checking…' : 'Save')
+                  : app.torboxKey.isNotEmpty
+                  ? _row(f, 'TorBox connected', 'Your key is saved to your account.', Btn('Replace', h: 44, label: 'Replace TorBox key', onTap: () => open('key')))
+                  : _row(f, 'Connect TorBox', 'Needs a key from your TorBox account.', Btn('Add key', look: Look.white, h: 44, onTap: () => open('key'))),
+          ],
+        ),
+      ], 0),
+      _group([
+        _row(f, 'Preferred video site', 'Asked first.', Builder(builder: (c) => Btn(prefName, trail: 'chev', h: 44, dim: on.isEmpty, onTap: on.isEmpty ? null : () => pick(c)))),
+      ]),
+      caption('Video sites', tx('${on.length} of ${vodSites.length} on', '${on.length} / ${vodSites.length} 已开启')),
+      if (on.isEmpty)
+        const Padding(
+          padding: EdgeInsets.fromLTRB(4, 0, 4, 10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Ic('warn', size: 18, stroke: 2, color: Color(0xffffd9a0)),
+              SizedBox(width: 8),
+              Expanded(child: T('All video sites are off. Torrents are used if they are on.', c: Color(0xffffd9a0), h: 1.5)),
+            ],
+          ),
+        ),
+      _group([
+        for (final (id, name) in vodSites)
+          _row(
+            f,
+            name,
+            null,
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (id == pref) Padding(padding: const EdgeInsets.only(right: 10), child: T('Preferred', z: 13, w: 600, c: mute, ls: .02)),
+                Switcher(name, on.contains(id), (v) => app.update(() {
+                  if (v) {
+                    app.vodOff.remove(id);
+                  } else {
+                    app.vodOff.add(id);
+                    if (app.vodFirst == id) app.vodFirst = '';
+                  }
+                  app.found.clear();
+                })),
+              ],
             ),
-          if (app.torrents == 'TorBox')
-            edit == 'key'
-                ? _form(f, 'Add your TorBox key', [_in('Key', a, hide: true, focus: true)], busy ? 'Checking…' : 'Save')
-                : app.torboxKey.isNotEmpty
-                ? _row(f, 'TorBox connected', 'Your key is saved to your account.', Btn('Replace', h: 44, label: 'Replace TorBox key', onTap: () => open('key')))
-                : _row(f, 'Connect TorBox', 'Needs a key from your TorBox account.', Btn('Add key', look: Look.white, h: 44, onTap: () => open('key'))),
-        ],
-      ),
-    ]),
-  ];
+          ),
+      ], 0),
+    ];
+  }
 }
 
 /// How subtitles look, shared by the preview and the player.

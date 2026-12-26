@@ -1,17 +1,20 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' show PointerDeviceKind;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart' hide Title;
 import 'package:flutter/services.dart';
-import 'package:window_manager/window_manager.dart';
 import '../data.dart';
 import '../engine.dart';
 import '../fetch.dart';
 import '../load.dart';
 import '../room.dart';
+import '../source.dart';
 import '../state.dart';
 import '../torrent.dart';
 import '../ui.dart';
+import '../web/device.dart' if (dart.library.js_interop) '../web/browser.dart';
 import 'choose.dart';
 import 'party.dart';
 import 'settings.dart' show subSizes, subStyle;
@@ -32,6 +35,16 @@ String clock(num s) {
 enum _Menu { none, subs, tune, eps }
 
 enum _Head { normal, invite, end }
+
+/// A subtitle from the internet for one language.
+class _Net {
+  /// What it is called in the video, empty until it's there.
+  String title = '';
+
+  /// Where to go on for another one, null when this was the last.
+  int? next = 0;
+  bool looking = false, failed = false;
+}
 
 /// Gets the episode list first, then opens the player.
 class PlayerGate extends StatelessWidget {
@@ -96,7 +109,16 @@ class _PlayerState extends State<Player> {
   Found? _found;
   String trouble = '';
   List<Part>? which;
-  bool get finding => _stop != null;
+
+  /// Looking up a built-in source.
+  bool searching = false;
+  bool get finding => _stop != null || searching;
+
+  /// The video being played was found by the built-in sources.
+  bool _auto = false;
+
+  /// Bumped whenever a lookup is left behind, so late answers are ignored.
+  int _gen = 0;
 
   /// Asked for something else than what's there.
   bool _anew = false;
@@ -118,14 +140,20 @@ class _PlayerState extends State<Player> {
   /// Offered from the credits when the video marks them, otherwise for the last seconds.
   double get outro => engine?.credits ?? dur - 10;
   double get leaveAt => math.min(outro + 10, dur);
-  bool get nextUp => app.autoNext && next && !off && engine!.dur > 0 && after != null && app.videoFor(widget.k, after!.n) != null && t >= outro;
+  bool get nextUp => app.autoNext && next && !off && engine!.dur > 0 && after != null && (app.videoFor(widget.k, after!.n) != null || _auto) && t >= outro;
+
+  /// Esc in a browser leaves full screen without asking us.
+  late final void Function() _unfull;
 
   @override
   void initState() {
     super.initState();
+    _unfull = onLeftFull(() => mounted ? setState(() => full = false) : null);
     _open(ep);
     _clock = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
-    app.addListener(_changed);
+    app
+      ..addListener(_changed)
+      ..keepPlace = _keepPlace;
     room
       ..follow = _follow
       ..over = _partyOver;
@@ -146,12 +174,39 @@ class _PlayerState extends State<Player> {
   }
 
   /// A new engine for each video, so nothing carries over from the last one.
-  void _load() {
+  void _load([bool find = true, bool fresh = false]) {
     _shut();
     _was.clear();
     _over = false;
     offset = 0;
-    if (video case final v?) isTorrent(v) ? _find(v).ignore() : _start(v);
+    if (video case final v? when kIsWeb && isTorrent(v)) {
+      // Chosen in the app on another device.
+      trouble = torrentsApp;
+    } else if (video case final v?) {
+      _auto = app.found.containsKey((widget.k, ep));
+      isTorrent(v) ? _find(v).ignore() : _start(v);
+    } else if (find && !_anew && !kIsWeb) {
+      _lookup(fresh: fresh);
+    }
+  }
+
+  /// Asks the built-in sources for this video, then plays what they find.
+  void _lookup({bool fresh = false}) {
+    final gen = ++_gen, n = ep;
+    searching = true;
+    findSource(title, n, fresh: fresh).then<void>((hit) {
+      if (!mounted || gen != _gen) return;
+      if (hit == null) return setState(() => searching = false);
+      app.found[(widget.k, n)] = hit.src;
+      _auto = true;
+      if (isTorrent(hit.src)) _find(hit.src).ignore();
+      setState(() {
+        searching = false;
+        if (!isTorrent(hit.src)) _start(hit.src, slow: true);
+      });
+    }, onError: (_) {
+      if (mounted && gen == _gen) setState(() => searching = false);
+    });
   }
 
   void _start(String url, {bool slow = false}) {
@@ -183,8 +238,12 @@ class _PlayerState extends State<Player> {
   }
 
   void _shut() {
+    _gen++;
+    _net.clear();
     _stop?.call();
     _stop = null;
+    searching = false;
+    _auto = false;
     trouble = '';
     which = null;
     engine?.removeListener(_moved);
@@ -209,6 +268,72 @@ class _PlayerState extends State<Player> {
     setState(() {});
   }
 
+  // ---------- Subtitles from the internet, for what the video doesn't have
+
+  final _net = <String, _Net>{};
+
+  Track? _subIn(String lang) {
+    final all = engine?.subs ?? const <Track>[], mine = _net[lang]?.title ?? '';
+    // Those from the internet have names of their own, so one language never stands in for the other.
+    final own = [for (final x in all) if (!x.title.startsWith('HYFLIX ')) x];
+    return subFor(own, lang == 'en' ? isEnglish : isChinese) ?? (mine.isEmpty ? null : all.where((x) => x.title == mine).firstOrNull);
+  }
+
+  Future<void> _online(String lang) async {
+    final x = _net[lang] ??= _Net(), video = engine, n = ep, from = x.next;
+    if (x.looking || from == null || video == null) return;
+    x
+      ..looking = true
+      ..failed = false;
+    bool gone() => !mounted || engine != video || _net[lang] != x;
+    try {
+      if (kIsWeb) {
+        final (text, _, more) = await findSubs(widget.k, n, lang, from: from);
+        x.next = more;
+        if (gone()) return;
+        if (text != null) {
+          await video.addSubs(text, lang, 'HYFLIX $lang $from');
+          x.title = 'HYFLIX $lang $from';
+        }
+        x.looking = false;
+        return setState(_sync);
+      }
+      final mine = from == 0 ? app.dl.ready(widget.k, n) : null;
+      var f = mine == null ? null : await savedSubs(app.dl.dirOf(mine), lang);
+      if (f != null) {
+        // The one that came along was the first, so another starts from the second.
+        x.next = 1;
+      } else {
+        final dir = await Directory('${Directory.systemTemp.path}/hyflix-subs').create(recursive: true);
+        final (got, more) = await saveSubs(widget.k, n, lang, dir, '${widget.k}-$n-$lang-$from', from: from);
+        f = got;
+        x.next = more;
+      }
+      if (gone()) return;
+      if (f != null) {
+        final title = 'HYFLIX $lang $from';
+        await video.addSubs(f.path, lang, title);
+        if (gone()) return;
+        x.title = title;
+      }
+    } catch (_) {
+      x.failed = true;
+    }
+    x.looking = false;
+    if (gone()) return;
+    setState(_sync);
+  }
+
+  /// What the menu says under a language.
+  String? _subNote(String lang) {
+    final x = _net[lang], on = _subIn(lang);
+    if (on != null && !on.title.startsWith('HYFLIX ')) return null;
+    if (x == null) return engine == null || engine!.pictures.isEmpty ? null : 'From the internet';
+    if (x.looking) return 'Looking online';
+    if (on != null) return 'From the internet';
+    return x.failed ? 'Can’t look online right now' : 'None found online';
+  }
+
   final _was = <String, Object?>{};
 
   /// Passes on whatever changed: choices are kept in the app, the engine only follows.
@@ -227,7 +352,10 @@ class _PlayerState extends State<Player> {
     on('volume', mute ? 0.0 : vol, () => e.volume(mute ? 0 : vol));
     on('delay', offset, () => e.delaySubs(offset));
     if (e.pictures.isEmpty) return;
-    final en = subFor(e.subs, isEnglish), cn = subFor(e.subs, isChinese);
+    final en = _subIn('en'), cn = _subIn('zh');
+    for (final (lang, has, wants) in [('en', en, const ['English', 'Both']), ('zh', cn, const ['简体中文', 'Both'])]) {
+      if (has == null && wants.contains(app.sub) && !_net.containsKey(lang)) _online(lang).ignore();
+    }
     final picks = switch (app.sub) { 'English' => [?en], '简体中文' => [?cn], 'Both' => {?en, ?cn}.toList(), _ => <Track>[] };
     on('subs', [for (final x in picks) x.id].join(','), () => e.pickSubs(picks.firstOrNull, picks.elementAtOrNull(1)));
     final dub = app.audio == 'English dub' ? e.audios.where(isEnglish).firstOrNull : null;
@@ -245,6 +373,7 @@ class _PlayerState extends State<Player> {
       x?.cancel();
     }
     app.removeListener(_changed);
+    if (app.keepPlace == _keepPlace) app.keepPlace = null;
     // Another player may have taken over already.
     if (room.follow == _follow) {
       room
@@ -252,19 +381,36 @@ class _PlayerState extends State<Player> {
         ..over = null;
     }
     // The tree is locked here, so save right after.
-    final (k, e, p) = (widget.k, ep, t / dur * 100);
+    final (k, e, p) = (widget.k, ep, _reached);
     if (_worth) scheduleMicrotask(() => app.saveProgress(k, e, p));
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     SystemChrome.setPreferredOrientations(const []);
-    if (full) windowManager.setFullScreen(false);
+    _unfull();
+    if (full) fillScreen(false);
     _shut();
     keys.dispose();
     msg.dispose();
     super.dispose();
   }
 
-  /// Opening something for a moment doesn't put it in History.
-  bool get _worth => _watched >= 5 || app.watched(widget.k, ep) != null;
+  /// Opening something for a moment doesn't put it in History, nor undo that it was finished.
+  bool get _worth {
+    final w = app.watched(widget.k, ep);
+    return _watched >= (w?.done ?? false ? 60 : 5) || w != null && !w.done;
+  }
+
+  /// The place in percent. The length can be unknown until the video loads.
+  double get _pct => dur > 0 ? (t / dur * 100).clamp(0, 100).toDouble() : _from;
+
+  /// What to remember. Stopping in the credits counts as finished.
+  double get _reached {
+    final e = engine;
+    return e != null && e.dur > 0 && (e.ended || e.credits != null && t >= e.credits!) ? 100 : _pct;
+  }
+
+  void _keepPlace() {
+    if (_worth) app.saveProgress(widget.k, ep, _reached);
+  }
 
   bool? _wasParty;
 
@@ -288,8 +434,8 @@ class _PlayerState extends State<Player> {
     if (inParty && app.party!.host && _clock!.tick % 5 == 0) room.tell('beat', t, playing);
     if (!playing || engine!.buffering) return;
     _watched++;
-    // A closed window leaves no time to save.
-    if (_watched % 30 == 0) app.saveProgress(widget.k, ep, t / dur * 100);
+    // In case the app is stopped from outside.
+    if (_watched % 30 == 0) _keepPlace();
     if (app.skipIntros && intro && !inParty) return seek(engine!.intro!.$2);
     if (nextUp && t >= leaveAt && _leads) go(after!.n);
   }
@@ -359,6 +505,7 @@ class _PlayerState extends State<Player> {
     if (engine!.ended) engine!.seek(0);
     on ? engine!.play() : engine!.pause();
     _tell(on ? 'play' : 'pause', at, on);
+    if (!on) _keepPlace();
   });
 
   void seek(double x) {
@@ -374,7 +521,7 @@ class _PlayerState extends State<Player> {
   }
 
   void go(int n, {bool tell = true}) {
-    if (_worth) app.saveProgress(widget.k, ep, nextUp ? 100 : t / dur * 100);
+    if (_worth) app.saveProgress(widget.k, ep, nextUp ? 100 : _reached);
     if (inParty) {
       app.party!.ep = n;
       if (tell) _tell('episode', 0, true);
@@ -399,6 +546,7 @@ class _PlayerState extends State<Player> {
   void use(String v) {
     app.videos[(widget.k, ep)] = v;
     app.parts.remove((widget.k, ep));
+    app.found.remove((widget.k, ep));
     _anew = false;
     act(_load);
     keys.requestFocus();
@@ -406,14 +554,16 @@ class _PlayerState extends State<Player> {
 
   /// Keeps the place, so the next choice carries on from here.
   void retry([bool choose = false]) => act(() {
-    _from = t / dur * 100;
-    if (choose) {
+    _from = _pct;
+    if (choose || _auto) {
       app.videos.remove((widget.k, ep));
       app.parts.remove((widget.k, ep));
-      _anew = true;
+      app.found.remove((widget.k, ep));
     }
+    if (choose) _anew = true;
+    final fresh = _auto && !choose;
     menu = _Menu.none;
-    _load();
+    _load(!choose, fresh);
   });
 
   void party() {
@@ -437,7 +587,7 @@ class _PlayerState extends State<Player> {
   Future<void> fullScreen() async {
     full = !full;
     poke();
-    await windowManager.setFullScreen(full);
+    await fillScreen(full);
   }
 
   // ---------- Cover box
@@ -530,7 +680,8 @@ class _PlayerState extends State<Player> {
         focusNode: keys,
         autofocus: true,
         onKeyEvent: onKey,
-        child: inParty && upright
+        // Choosing a video, or one that won't play, takes the whole screen. So does moving the cover box.
+        child: inParty && upright && !off && !adjust
             ? _uprightParty(s)
             : Row(
                 children: [
@@ -724,7 +875,7 @@ class _PlayerState extends State<Player> {
             const Spacer(),
             _label('cc', 'Subtitles', _Menu.subs, words: w > 600),
             _label('tune', 'Quality', _Menu.tune, words: w > 600),
-            if (isDesktopOs) _icon('full', full ? 'Leave full screen' : 'Full screen', fullScreen, z: 24),
+            if (isDesktopOs && canFill) _icon('full', full ? 'Leave full screen' : 'Full screen', fullScreen, z: 24),
           ],
         ),
       ),
@@ -740,16 +891,16 @@ class _PlayerState extends State<Player> {
 
   // Subtitles
 
-  Widget _subtitles(bool small, bool up, double h, Rect cover) {
+  Widget _subtitles(bool small, bool up, double h, Rect cover, {bool low = false}) {
     final lines = [for (final l in engine!.lines) if (l.trim().isNotEmpty) l.trim()];
     if (adjust || app.sub == 'Off' || lines.isEmpty) return const SizedBox();
-    final z = (small ? 19 : 28) * subSizes[app.subSize]! / zoom, inBox = box.on && !up;
+    final z = (low ? 14 : small ? 19 : 28) * subSizes[app.subSize]! / zoom, inBox = box.on && !up;
     return AnimatedPositioned(
       duration: ms(context, 250),
       curve: settle,
       left: 0,
       right: 0,
-      bottom: inBox ? h - cover.center.dy : up ? (small ? 98 : 176) : (small ? 26 : 64),
+      bottom: low ? 46 : inBox ? h - cover.center.dy : up ? (small ? 98 : 176) : (small ? 26 : 64),
       child: IgnorePointer(
         child: AnimatedSlide(
           duration: ms(context, 250),
@@ -856,8 +1007,8 @@ class _PlayerState extends State<Player> {
                 _head2('Subtitles'),
                 for (final v in const ['Off', 'English', '简体中文', 'Both'])
                   OptionRow(v, v == app.sub, () => app.update(() => app.sub = v), sub: switch (v) {
-                    'English' => subFor(engine?.subs ?? const [], isEnglish) == null ? 'Not in this video' : null,
-                    '简体中文' => subFor(engine?.subs ?? const [], isChinese) == null ? 'Not in this video' : null,
+                    'English' => _subNote('en'),
+                    '简体中文' => _subNote('zh'),
                     'Both' => 'English and 简体中文',
                     _ => null,
                   }),
@@ -876,6 +1027,16 @@ class _PlayerState extends State<Player> {
           ),
         ],
       ),
+      // Only for those from the internet, which can be made for another cut of the video.
+      for (final (lang, name, wants) in const [('en', 'English', ['English', 'Both']), ('zh', '简体中文', ['简体中文', 'Both'])])
+        if (_net[lang] case final x? when wants.contains(app.sub) && !x.looking && (x.failed || x.title.isNotEmpty && x.next != null))
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: SizedBox(
+              width: double.infinity,
+              child: Btn(x.failed ? tx('Look for $name again', '重新查找$name字幕') : tx('Wrong timing? Try other $name subtitles', '时间不对？换一个$name字幕'), h: 44, onTap: () => setState(() => _online(lang).ignore())),
+            ),
+          ),
       _head2('Subtitle size', 14),
       _seg(subSizes.keys.toList(), app.subSize, (v) => app.subSize = v),
       const SizedBox(height: 16),
@@ -930,7 +1091,7 @@ class _PlayerState extends State<Player> {
           itemExtent: 88,
           itemCount: eps.length,
           itemBuilder: (_, i) {
-            final e = eps[i], on = e.n == ep, w = app.watched(widget.k, e.n), p = on ? t / dur * 100 : w?.p;
+            final e = eps[i], on = e.n == ep, w = app.watched(widget.k, e.n), p = on ? _pct : w?.p;
             return Tap(
               r: 14,
               on: on,
@@ -1066,7 +1227,7 @@ class _PlayerState extends State<Player> {
   Widget get _finding => Over(children: [
     SizedBox.square(dimension: 44, child: CircularProgressIndicator(strokeWidth: 3, color: white, semanticsLabel: tr('Loading'))),
     const SizedBox(height: 20),
-    T(app.torrents == 'TorBox' ? 'Asking TorBox for this video' : 'Looking for people sharing this', z: 16, a: TextAlign.center),
+    T(searching ? 'Choosing the best source' : app.torrents == 'TorBox' ? 'Asking TorBox for this video' : 'Looking for people sharing this', z: 16, a: TextAlign.center),
     const SizedBox(height: 20),
     Btn('Cancel', onTap: () => retry(true)),
   ]);
@@ -1114,21 +1275,38 @@ class _PlayerState extends State<Player> {
   // Watch party
 
   Widget _uprightParty(Size s) {
-    final top = math.max(MediaQuery.paddingOf(context).top, 12.0);
-    return ColoredBox(
+    final top = math.max(MediaQuery.paddingOf(context).top, 12.0), h = s.width * 9 / 16;
+    final cover = Rect.fromLTWH(s.width * (50 - box.w / 2) / 100, h * (100 - box.y - box.h) / 100, s.width * box.w / 100, h * box.h / 100);
+    final all = ColoredBox(
       color: const Color(0xff141519),
       child: Column(
         children: [
           Container(
             color: const Color(0xff000000),
             padding: EdgeInsets.only(top: top),
-            height: top + s.width * 9 / 16,
+            height: top + h,
             child: Stack(
               fit: StackFit.expand,
               children: [
                 _picture,
                 const Scrim([(0, Color(0xbf000000)), (.6, Color(0x1a000000)), (1, Color(0x73000000))]),
+                if (box.on) Positioned.fromRect(rect: cover, child: IgnorePointer(child: ColoredBox(color: Color.fromRGBO(0, 0, 0, box.dark / 100)))),
+                // Above the time bar, which always shows here.
+                _subtitles(true, true, h, cover, low: true),
+                if (engine!.buffering) Center(child: SizedBox.square(dimension: 72, child: CircularProgressIndicator(strokeWidth: 3, color: white, semanticsLabel: tr('Loading')))),
                 Positioned(left: 12, top: 10, child: Round('back', tx('Back to ${title.name}', '返回《${title.name}》'), () => Navigator.maybePop(context), s: 44)),
+                Positioned(
+                  right: 12,
+                  top: 10,
+                  child: Row(
+                    spacing: 8,
+                    children: [
+                      Round('cc', 'Subtitles', () => open(_Menu.subs), s: 44),
+                      Round('tune', 'Quality', () => open(_Menu.tune), s: 44),
+                      if (ep > 0) Round('eps', 'Episodes', () => open(_Menu.eps), s: 44),
+                    ],
+                  ),
+                ),
                 Center(child: Row(mainAxisSize: MainAxisSize.min, spacing: 26, children: [_jump('b10', 52, 32), _play(60, 28), _jump('f10', 52, 32)])),
                 Positioned(left: 16, right: 16, bottom: 6, child: _scrub(z: 13)),
                 _noteBar(8),
@@ -1139,6 +1317,7 @@ class _PlayerState extends State<Player> {
         ],
       ),
     );
+    return Stack(fit: StackFit.expand, children: [all, SafeArea(child: Stack(fit: StackFit.expand, children: [_menus(true, s.width, s.height)]))]);
   }
 
   void post() {

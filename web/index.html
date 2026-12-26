@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Movies, shows and anime in your browser.">
+  <meta name="theme-color" content="#06070b">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="HYFLIX">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <title>HYFLIX</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    html, body { margin: 0; height: 100%; background: #06070b; }
+    /* Shows while the app itself is on its way, then the app draws over it. */
+    #wait { position: fixed; inset: 0; display: grid; place-items: center; }
+    #wait img { width: min(46vw, 220px); animation: in .6s ease-out both; }
+    /* Presses belong to the player's own controls, drawn around the video. */
+    video, flt-platform-view { pointer-events: none !important; }
+    #late { position: fixed; inset: auto 24px 15vh; color: #c9cbd3; font: 500 16px/1.5 system-ui, sans-serif; text-align: center; }
+    @keyframes in { from { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { #wait img { animation: none; } }
+  </style>
+</head>
+<body>
+  <div id="wait"><img src="assets/assets/logo.png" alt="HYFLIX"><p id="late" role="status"></p></div>
+  <script>
+    const zh = /^zh/i.test(navigator.language);
+    if (zh) document.documentElement.lang = "zh-CN";
+    const late = (en, cn) => { const x = document.getElementById("late"); if (x) x.textContent = zh ? cn : en; };
+    const slow = setTimeout(() => late("Still loading. The first visit takes the longest.", "仍在加载，第一次打开会慢一些。"), 8000);
+    addEventListener("flutter-first-frame", () => { clearTimeout(slow); document.getElementById("wait").remove(); });
+  </script>
+  <script src="flutter_bootstrap.js" async onerror="clearTimeout(slow); late('HYFLIX couldn’t load. Check your connection, then reload the page.', 'HYFLIX 无法加载，请检查网络后刷新页面。')"></script>
+</body>
+</html>

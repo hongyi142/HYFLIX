@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:ui' show AppExitResponse;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:media_kit/media_kit.dart';
@@ -15,7 +18,7 @@ import 'ui.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
-  if (isDesktopOs) {
+  if (isDesktopOs && !kIsWeb) {
     await windowManager.ensureInitialized();
     await windowManager.setMinimumSize(const Size(400, 640));
     await windowManager.setTitle('HYFLIX');
@@ -23,7 +26,20 @@ Future<void> main() async {
   // Before anyone signs in, start in the device's language.
   if (WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'zh') app.language = '简体中文';
   // Other devices may have changed something while this one was away.
-  AppLifecycleListener(onResume: () => saver.sync().ignore());
+  AppLifecycleListener(
+    onResume: () => saver.sync().then((_) => app.tidy()).ignore(),
+    onHide: () {
+      app.keepPlace?.call();
+      saver.now().ignore();
+    },
+    onExitRequested: () async {
+      app.keepPlace?.call();
+      // It is on this device already, so a slow connection doesn't hold up closing.
+      await saver.now().timeout(const Duration(seconds: 2), onTimeout: () {});
+      return AppExitResponse.exit;
+    },
+  );
+  Timer.periodic(const Duration(hours: 1), (_) => app.tidy());
   runApp(Hyflix(start: account.start()));
 }
 

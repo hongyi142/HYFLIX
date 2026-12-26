@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:window_manager/window_manager.dart';
@@ -19,6 +21,8 @@ class Account {
 
   /// Picks up where this device left off, also without a connection.
   Future<void> start() async {
+    // Back from Google in a browser, which loaded the page anew.
+    if (kIsWeb) _google = Uri.base.queryParameters.containsKey('code');
     await Supabase.initialize(url: server, publishableKey: serverKey);
     if (_auth.currentSession != null) enter();
     // Signed out from elsewhere, such as a deleted account.
@@ -51,7 +55,7 @@ class Account {
     final lang = u.userMetadata?['lang'];
     // Empty is English. People from Google have none until they choose.
     if (lang is String) app.language = lang == 'zh' ? '简体中文' : 'English';
-    app.dl.load(u.id).ignore();
+    if (!kIsWeb) app.dl.load(u.id).ignore();
     saver.start(u.id).ignore();
     _torbox(u.id).ignore();
     // The server sends it once. Asking here also covers someone who closed the app halfway.
@@ -75,14 +79,12 @@ class Account {
   /// Opens Google in the browser. On computers it completes once signed in; phones continue in [start].
   /// Returns false when the person tried again meanwhile.
   Future<bool> google() async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
-    try {
-      final q = await client.getUrl(Uri.parse('$server/auth/v1/settings'));
-      q.headers.set('apikey', serverKey);
-      final r = await (await q.close()).transform(utf8.decoder).join().timeout(const Duration(seconds: 10));
-      if (jsonDecode(r)['external']?['google'] != true) throw const Trouble('Google sign-in isn’t ready yet.');
-    } finally {
-      client.close();
+    final r = await http.get(Uri.parse('$server/auth/v1/settings'), headers: {'apikey': serverKey}).timeout(const Duration(seconds: 10));
+    if (jsonDecode(r.body)['external']?['google'] != true) throw const Trouble('Google sign-in isn’t ready yet.');
+    // This page makes way for Google's, and [start] goes on from there.
+    if (kIsWeb) {
+      await _auth.signInWithOAuth(OAuthProvider.google, redirectTo: '${Uri.base.origin}${Uri.base.path}');
+      return false;
     }
     if (!isDesktopOs) {
       _google = await _auth.signInWithOAuth(OAuthProvider.google, redirectTo: 'hyflix://login', authScreenLaunchMode: LaunchMode.externalApplication);

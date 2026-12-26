@@ -51,7 +51,7 @@ class Home extends StatelessWidget {
                   _TouchHero(lead.first),
                   if (going.length > 1)
                     Shelf('Continue Watching', mt: f.pick(22, 26), [
-                      for (final w in going.skip(1)) Wide(w.k, w.ep == 0 ? leftOf(w) : facts([epShort(w.k, w.ep), leftOf(w)]), w: f.pick(210, 250), h: f.pick(118, 141), progress: w.p),
+                      for (final w in going.skip(1)) Wide(w.k, w.ep == 0 ? leftOf(w) : facts([epShort(w.k, w.ep), leftOf(w)]), w: f.pick(210, 250), h: f.pick(118, 141), progress: w.p > 0 ? w.p : null),
                     ]),
                 ],
                 ..._rows(context, f, fresh ? null : titleOf(going.first.k), d),
@@ -189,7 +189,7 @@ class _DeskHeroState extends State<_DeskHero> {
             AnimatedContainer(
               duration: ms(context, 150),
               foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(17), border: Border.all(width: 3, color: wash(on ? 1 : 0), strokeAlign: BorderSide.strokeAlignOutside)),
-              child: frame(Stack(fit: StackFit.expand, children: [Art(k), if (w != null) ...progressOver(w.p)]), 142, w: 252),
+              child: frame(Stack(fit: StackFit.expand, children: [Art(k), if (w != null && w.p > 0) ...progressOver(w.p)]), 142, w: 252),
             ),
             const SizedBox(height: 10),
             Row(children: [Expanded(child: T(titleOf(k).name, raw: true, z: 14, w: 600, lines: 1)), const SizedBox(width: 8), T(note, z: 14, c: mute)]),

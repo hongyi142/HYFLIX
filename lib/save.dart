@@ -4,12 +4,11 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
-import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'api.dart';
 import 'data.dart';
 import 'state.dart';
+import 'web/device.dart' if (dart.library.js_interop) 'web/browser.dart';
 
 typedef Items = Map<String, Json>;
 
@@ -44,7 +43,7 @@ final saver = Saver();
 
 class Saver {
   String? _who;
-  File? _file;
+  Note? _file;
 
   /// What the server had when we last spoke.
   Items _base = {};
@@ -58,12 +57,11 @@ class Saver {
     _who = who;
     // Settings nobody touched must not win from the ones in the account.
     _base = app.keep();
-    final at = await getApplicationSupportDirectory();
+    final f = await Note.of('library-$who.json');
     if (_who != who) return;
-    final f = File('${at.path}/library-$who.json');
     try {
-      if (await f.exists()) {
-        final j = jsonDecode(await f.readAsString()) as Json;
+      if (await f.read() case final text?) {
+        final j = jsonDecode(text) as Json;
         if (_who != who) return;
         Items items(dynamic x) => {for (final e in (x as Json).entries) e.key: e.value as Json};
         app.restore(items(j['now']), items(j['here']));
@@ -75,6 +73,7 @@ class Saver {
     app.addListener(_changed);
     api.need();
     await sync();
+    app.tidy();
   }
 
   void _changed() {
@@ -87,18 +86,12 @@ class Saver {
 
   bool _same(Items a, Items b) => a.length == b.length && a.entries.every((e) => alike(e.value, b[e.key]));
 
-  void _write() {
-    final f = _file;
-    if (f == null) return;
-    try {
-      f.parent.createSync(recursive: true);
-      // Swapped in whole, so a crash halfway can't damage it.
-      File('${f.path}.new')
-        ..writeAsStringSync(jsonEncode({'now': app.keep(), 'base': _base, 'here': app.keepHere()}))
-        ..renameSync(f.path);
-    } on FileSystemException {
-      // Tried again with the next change.
-    }
+  void _write() => _file?.write(jsonEncode({'now': app.keep(), 'base': _base, 'here': app.keepHere()}));
+
+  /// Before the app closes or is put away, as the timers may not get to run.
+  Future<void> now() {
+    _write();
+    return sync();
   }
 
   /// Takes in what changed on other devices, and sends what changed here.
@@ -158,11 +151,7 @@ class Saver {
     _later?.cancel();
     _soon = _later = null;
     if (forget) {
-      try {
-        _file?.deleteSync();
-      } on FileSystemException {
-        // Nothing was written yet.
-      }
+      _file?.delete();
     } else {
       _write();
     }

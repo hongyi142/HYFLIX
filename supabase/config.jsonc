@@ -503,6 +503,12 @@
     }
   },
   "functions": {
+    "subs": {
+      "enabled": true,
+      "verify_jwt": false,
+      "import_map": "./functions/subs/deno.json",
+      "entrypoint": "./functions/subs/index.ts"
+    },
     "tmdb": {
       "enabled": true,
       "verify_jwt": false,

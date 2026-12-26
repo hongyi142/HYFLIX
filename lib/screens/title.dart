@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart' hide Title;
 import '../data.dart';
 import '../load.dart';
 import '../shell.dart';
+import '../source.dart';
 import '../state.dart';
 import '../ui.dart';
 import '../fetch.dart' show wrongWith;
@@ -43,7 +45,7 @@ class _TitlePageState extends State<TitlePage> {
   /// The part under the picture needs the title's own page.
   Widget _load(Widget Function() done) => Load({'page': 'title', 'k': widget.k}, wait: const Waiting(hero: false), (_, _) => done());
 
-  void download() {
+  Future<void> download() async {
     final ep = t.isMovie ? 0 : (app.resume(widget.k)?.ep ?? 1), had = app.dl.of(widget.k, ep) != null;
     final what = ep == 0 ? t.name : '${t.name} ${epShort(widget.k, ep)}';
     void add(String src, [String? part]) {
@@ -51,14 +53,20 @@ class _TitlePageState extends State<TitlePage> {
       app.say(tx('Downloading $what', '正在下载 $what'));
     }
 
-    if (!had) {
-      final src = app.videos[(widget.k, ep)];
-      // What is already chosen for playing, unless it's a file on this device.
-      if (src != null && wrongWith(src) == null) return add(src, app.parts[(widget.k, ep)]);
-      Navigator.of(context).push(pageRoute(ChooseDownload(widget.k, ep, add))).ignore();
-      return;
+    if (had) return app.say(tx('$what is already in Downloads', '$what 已在下载中'));
+    final src = app.videoFor(widget.k, ep);
+    // What is already chosen for playing, unless it's a file on this device.
+    if (src != null && wrongWith(src) == null) return add(src, app.parts[(widget.k, ep)]);
+    // Ask the built-in sources before asking the person for a link.
+    app.say('Choosing the best source');
+    final hit = await findSource(t, ep);
+    if (!mounted) return;
+    if (hit != null && wrongWith(hit.src) == null) {
+      app.found[(widget.k, ep)] = hit.src;
+      return add(hit.src, null);
     }
-    app.say(tx('$what is already in Downloads', '$what 已在下载中'));
+    app.toast.value = null;
+    Navigator.of(context).push(pageRoute(ChooseDownload(widget.k, ep, add))).ignore();
   }
 
   @override
@@ -132,7 +140,7 @@ class _TitlePageState extends State<TitlePage> {
                       children: [
                         if (out) Btn(_play, icon: 'play', look: Look.white, px: 29, onTap: () => playTitle(context, widget.k)),
                         listRound(widget.k),
-                        if (out) Round(_have ? 'tick' : 'down', _have ? 'In Downloads' : 'Download', download),
+                        if (out && !kIsWeb) Round(_have ? 'tick' : 'down', _have ? 'In Downloads' : 'Download', download),
                         if (out) Round('people', 'Watch together', () => hostParty(context, widget.k)),
                       ],
                     ),
@@ -320,7 +328,7 @@ class _TitlePageState extends State<TitlePage> {
                   spacing: 10,
                   children: [
                     Expanded(child: Btn('My List', icon: app.saved(widget.k) ? 'check' : 'plus', fs: 14, px: 8, on: app.saved(widget.k), onTap: () => app.toggleSaved(widget.k))),
-                    if (out) Expanded(child: Btn('Download', icon: _have ? 'tick' : 'down', fs: 14, px: 8, onTap: download)),
+                    if (out && !kIsWeb) Expanded(child: Btn('Download', icon: _have ? 'tick' : 'down', fs: 14, px: 8, onTap: download)),
                     if (out) Expanded(child: Btn('Party', icon: 'people', fs: 14, px: 8, label: 'Watch together', onTap: () => hostParty(context, widget.k))),
                   ],
                 ),

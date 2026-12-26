@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,6 +16,7 @@ import 'package:hyflix/room.dart';
 import 'package:hyflix/save.dart';
 import 'package:hyflix/screens/party.dart';
 import 'package:hyflix/screens/player.dart';
+import 'package:hyflix/source.dart';
 import 'package:hyflix/state.dart';
 import 'package:hyflix/ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show AuthException;
@@ -32,6 +34,7 @@ Future<void> start(WidgetTester t, Size s, {bool fresh = false}) async {
   addTearDown(() => app.language = 'English');
   api
     ..ask = fake
+    ..askSubs = ((_) async => {'text': null, 'ext': null, 'next': null})
     ..reset();
   newEngine = FakeEngine.new;
   newWire = FakeWire.new;
@@ -39,6 +42,8 @@ Future<void> start(WidgetTester t, Size s, {bool fresh = false}) async {
   fetch = (_, _, _, _) => Completer<String>().future;
   app.torrents = 'Off';
   app.parts.clear();
+  app.found.clear();
+  findSource = (_, _, {fresh = false}) async => null;
   app.videos
     ..clear()
     ..addAll({('t90761', 12): 'https://x.test/12.mp4', ('t225008', 2): 'https://x.test/2.mp4'});
@@ -167,6 +172,11 @@ class FakeEngine extends Engine {
   void delaySubs(double seconds) {}
   @override
   void pickSubs(Track? first, Track? second) => picked = [first, second];
+  @override
+  Future<void> addSubs(String path, String lang, String title) async {
+    subs = [...subs, Track('${subs.length + 1}', lang: lang, title: title)];
+    notifyListeners();
+  }
   @override
   void pickAudio(Track? x) {}
   @override
@@ -364,7 +374,7 @@ void main() {
         app.stepBack[Section.library]!();
       }
       app.go(Section.settings);
-      for (final x in ['Account', 'Playback', 'Subtitles', 'Filters', 'Downloads', 'Torrents', 'Language']) {
+      for (final x in ['Account', 'Playback', 'Sources', 'Subtitles', 'Filters', 'Downloads', 'Language']) {
         await look();
         await t.tap(find.bySemanticsLabel(RegExp('^${tr(x)}')).first);
         await look();
@@ -477,7 +487,7 @@ void main() {
     expect((app.signedIn, me.pass), (true, 'new lantern'));
 
     app.go(Section.settings);
-    await t.pump(const Duration(seconds: 1));
+    await t.pumpAndSettle();
     await t.tap(find.bySemanticsLabel('Change password'));
     await fill(['wrong', 'third lantern']);
     await go('Save');
@@ -503,19 +513,19 @@ void main() {
     await finish(t);
   });
 
-  testWidgets('a menu opens next to its button', (t) async {
-    await start(t, sizes['desktop']!);
-    openTitle(nav.currentContext!, 't90761');
+  testWidgets('a menu opens from its button and picks an option', (t) async {
+    await start(t, sizes['phone']!);
+    openTitle(nav.currentContext!, 't95480');
     await t.pumpAndSettle();
-    final b = find.bySemanticsLabel(RegExp('^Source')).first;
-    await Scrollable.ensureVisible(t.element(b), alignment: .4);
+    final b = find.bySemanticsLabel(RegExp('^Showing ')).first;
+    await Scrollable.ensureVisible(t.element(b), alignment: .5);
     await t.pumpAndSettle();
-    final r = t.getRect(b);
     await t.tap(b);
     await t.pumpAndSettle();
-    final m = t.getRect(find.byType(Glass).last);
-    expect(m.right, closeTo(r.right, 2));
-    expect(math.min((m.top - r.bottom).abs(), (r.top - m.bottom).abs()), lessThan(12));
+    expect(find.text('Season 2'), findsOneWidget);
+    await t.tap(find.text('Season 2'));
+    await t.pumpAndSettle();
+    expect(find.bySemanticsLabel(RegExp('^Showing Season 2')), findsOneWidget);
     await finish(t);
   });
 
@@ -533,10 +543,11 @@ void main() {
     await start(t, sizes['desktop']!);
     final before = [...app.list];
     app.go(Section.library);
-    await t.pump();
-    await t.ensureVisible(find.bySemanticsLabel('My List').first);
+    await t.pumpAndSettle();
+    await Scrollable.ensureVisible(t.element(find.bySemanticsLabel('My List').first), alignment: .5);
+    await t.pumpAndSettle();
     await t.tap(find.bySemanticsLabel('My List').first);
-    await t.pump();
+    await t.pumpAndSettle();
     await t.tap(find.text('Edit'));
     await t.pump();
     await t.tap(find.bySemanticsLabel(RegExp('^Select ')).at(2));
@@ -640,6 +651,45 @@ void main() {
     await finish(t);
   });
 
+  testWidgets('a video found by the built-in sources plays by itself', (t) async {
+    await start(t, sizes['desktop']!);
+    findSource = (title, ep, {fresh = false}) async => const SourceHit('https://x.test/from-source.mp4');
+    Future<void> wait() async {
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 600));
+    }
+    openPlayer(nav.currentContext!, 't90761', 13);
+    await wait();
+    expect(FakeEngine.last!.playing, true);
+    expect(app.found[('t90761', 13)], 'https://x.test/from-source.mp4');
+    expect(find.text('Choose a video for this episode'), findsNothing);
+    expect(find.textContaining('That lantern was lit for me.'), findsOneWidget);
+    await finish(t);
+  });
+
+  testWidgets('a torrent found by the add-ons goes through the torrent picker', (t) async {
+    await start(t, sizes['desktop']!);
+    app.torrents = 'Direct';
+    findSource = (title, ep, {fresh = false}) async => const SourceHit('magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567');
+    findTorrent = (src, k, ep, part, stop) async {
+      const files = [Part(0, 'Pack/One E14.mkv', 9), Part(1, 'Pack/Extra.mkv', 5)];
+      return Found('http://127.0.0.1:1/${partFor(files, k, ep, part).name}', files, () {});
+    };
+    Future<void> wait() async {
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 600));
+    }
+    openPlayer(nav.currentContext!, 't90761', 13);
+    await wait();
+    expect(find.text('Which file is this episode?'), findsOneWidget);
+    await t.tap(find.text('Extra.mkv'));
+    await wait();
+    expect(FakeEngine.last!.playing, true);
+    expect(app.found[('t90761', 13)], startsWith('magnet:'));
+    expect(app.videoFor('t90761', 14), startsWith('magnet:'));
+    await finish(t);
+  });
+
   testWidgets('the next episode starts by itself when it has a video', (t) async {
     await start(t, sizes['desktop']!);
     app.videos[('t90761', 13)] = 'https://x.test/13.mp4';
@@ -653,6 +703,56 @@ void main() {
     expect(FakeEngine.last, isNot(first));
     expect(app.watched('t90761', 12)!.done, true);
     await finish(t);
+  });
+
+  testWidgets('a finished episode leads to the next one, and the last one to nothing', (t) async {
+    await start(t, sizes['desktop']!);
+    await api.title('t90761');
+    app.hist = [];
+    app.saveProgress('t90761', 5, 40);
+    expect(app.resume('t90761')!.ep, 5);
+    app.saveProgress('t90761', 5, 96);
+    expect((app.resume('t90761')!.ep, app.resume('t90761')!.p), (6, 0));
+    // Goes on where the next one was left.
+    app.saveProgress('t90761', 6, 30);
+    app.saveProgress('t90761', 5, 100);
+    expect(app.resume('t90761')!.p, 30);
+    app.saveProgress('t90761', 40, 100);
+    expect(app.resume('t90761'), null);
+    app.saveProgress('m157336', 0, 100);
+    expect(app.resume('m157336'), null);
+    await finish(t);
+  });
+
+  test('watched downloads go after a day, but not ones downloaded again since', () async {
+    final dir = await Directory.systemTemp.createTemp('hyflix-test');
+    final ago = DateTime.now().subtract(const Duration(days: 3));
+    Future<Download> made(String k, DateTime at) async {
+      final f = await File('${dir.path}/$k.mp4').writeAsString('x');
+      await f.setLastModified(at);
+      return Download(k, 0, 1, 100, Dl.ready, path: f.path);
+    }
+
+    app.dl.set([await made('m1', ago), await made('m2', DateTime.now()), await made('m3', ago), await made('m4', ago)]);
+    final two = DateTime.now().subtract(const Duration(days: 2));
+    app
+      ..hist = [Watch('m1', 0, 100, two), Watch('m2', 0, 100, two), Watch('m3', 0, 50, two), Watch('m4', 0, 100, DateTime.now())]
+      ..cleanUp = false
+      ..tidy();
+    expect(app.dl.items.length, 4);
+    app
+      ..cleanUp = true
+      ..tidy();
+    expect(app.dl.items.map((x) => x.k), ['m2', 'm3', 'm4']);
+    app.toast.value!.undo!();
+    app.tidy();
+    expect(app.dl.items.length, 4);
+    app
+      ..cleanUp = false
+      ..hist = []
+      ..toast.value = null
+      ..dl.set([]);
+    await dir.delete(recursive: true);
   });
 
   test('picks subtitles by language and finds chapters', () {
@@ -703,8 +803,12 @@ void main() {
     // Strangers' nonsense does nothing.
     FakeWire.last!.heard({'do': 'seek', 'from': 'x', 'name': 4, 't': 'far', 'ep': -1});
     FakeWire.last!.heard({'do': 'end', 'from': 'x'});
+    FakeWire.last!.heard({'do': 'episode', 'from': 'x', 'name': 'Ana', 't': 0, 'playing': true, 'ep': 9999});
+    // Sent before my pause arrived, so it moves nothing.
+    FakeWire.last!.heard({'do': 'beat', 'from': 'j', 'name': 'Jon', 't': 5, 'playing': true, 'ep': 11});
     await t.pump();
     expect(app.party, isNotNull);
+    expect(app.party!.ep, 12);
     FakeWire.last!.heard({'do': 'end', 'from': 'j'});
     await t.pump(const Duration(seconds: 1));
     await t.pump(const Duration(seconds: 1));

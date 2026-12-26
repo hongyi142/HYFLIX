@@ -1,6 +1,6 @@
 # HYFLIX V2 handoff
 
-26 December 2026. Branch `V2`, nothing committed yet. V1 is on `main`, for reference.
+26 December 2026. Branch `V2`. V1 is on `main`, for reference.
 
 ## 1. What Claude declined to add
 
@@ -66,9 +66,9 @@ How it fits together:
 
 ## 5. Still pretend or missing
 
-- Changing the download folder, and "Remove watched episodes".
+- Changing the download folder on Mac.
 - "Download on Wi-Fi only" is checked when a download starts, not if the phone leaves Wi-Fi halfway.
-- Subtitles from the internet, and separate subtitle tracks in downloaded playlists.
+- Separate subtitle tracks in downloaded playlists.
 - Changing the profile photo, and release builds.
 
 Not tested: sound, full screen, phones and Mac.

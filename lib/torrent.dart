@@ -4,7 +4,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'package:libtorrent_flutter/libtorrent_flutter.dart' hide FileInfo;
+import 'package:libtorrent_flutter/libtorrent_flutter.dart' if (dart.library.js_interop) 'web/libtorrent.dart' hide FileInfo;
 import 'package:path_provider/path_provider.dart';
 import 'fetch.dart';
 import 'state.dart';
@@ -183,7 +183,7 @@ class TorBox {
   static String base = 'https://api.torbox.app/v1/api';
 
   Future<dynamic> _ask(String path, {Map<String, String> q = const {}, List<int>? body, String? type}) async {
-    if (key.isEmpty) throw const Trouble('Add your TorBox key in Settings, Torrents.');
+    if (key.isEmpty) throw const Trouble('Add your TorBox key in Settings, Sources.');
     try {
       final u = Uri.parse('$base/$path').replace(queryParameters: q.isEmpty ? null : q);
       final r = await stop.client.openUrl(body == null ? 'GET' : 'POST', u);

@@ -8,8 +8,8 @@ const { GOOGLE_CLIENT_ID: id, GOOGLE_CLIENT_SECRET: secret } = process.env;
 if (!id?.endsWith(".apps.googleusercontent.com") || !secret) throw new Error("Fill in GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env.local first.");
 
 const was = await (await fetch(url, { headers })).json();
-// Where the browser may hand the sign-in back: computers listen on themselves, phones open the app.
-const back = ["http://127.0.0.1:*/**", "hyflix://login"];
+// Where the browser may hand the sign-in back: computers listen on themselves, phones open the app, the web version is its own page.
+const back = ["http://127.0.0.1:*/**", "hyflix://login", "https://hyflix.netlify.app/"];
 const allow = [...new Set([...(was.uri_allow_list ?? "").split(",").filter(Boolean), ...back])].join(",");
 const r = await fetch(url, { method: "PATCH", headers, body: JSON.stringify({ external_google_enabled: true, external_google_client_id: id, external_google_secret: secret, uri_allow_list: allow }) });
 if (!r.ok) {

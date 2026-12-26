@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hyflix/api.dart';
 import 'package:hyflix/data.dart';
 import 'package:hyflix/fetch.dart';
 import 'package:hyflix/state.dart';
@@ -118,13 +119,29 @@ void main() {
     const src = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567';
     expect(await TorBox('good', Stop()).link(src, 'm1', 0, null), 'https://cdn.test/3');
     await expectLater(TorBox('bad', Stop()).check(), says('TorBox didn’t accept your key.'));
-    await expectLater(TorBox('', Stop()).check(), says('Add your TorBox key in Settings, Torrents.'));
+    await expectLater(TorBox('', Stop()).check(), says('Add your TorBox key in Settings, Sources.'));
   });
 
   test('a download comes back from disk as it was', () {
     final d = Download('t1', 2, 30, 100, Dl.ready, src: 'https://x.test/a', part: 'a.mkv', path: 'C:/old/t1-2/a.mkv');
     final b = Download.from(jsonDecode(jsonEncode(d.json('C:/old'))), 'D:/new');
     expect((b.k, b.ep, b.st, b.src, b.part, b.path), ('t1', 2, Dl.ready, 'https://x.test/a', 'a.mkv', 'D:/new/t1-2/a.mkv'));
+  });
+
+  test('subtitles are saved next to a download, and found again', () async {
+    final dir = await Directory.systemTemp.createTemp('hyflix-test');
+    addTearDown(() => dir.delete(recursive: true));
+    api.askSubs = (q) async => q['lang'] == 'en' ? {'text': 'hello', 'ext': 'srt', 'next': 1} : {'text': null, 'ext': null, 'next': null};
+    expect((await saveSubs('m1', 0, 'en', dir, 'hyflix-en')).$2, 1);
+    expect((await saveSubs('m1', 0, 'zh', dir, 'hyflix-zh')).$1, null);
+    expect(await (await savedSubs(dir, 'en'))!.readAsString(), 'hello');
+    expect(await savedSubs(dir, 'zh'), null);
+  });
+
+  test('a download in a chosen folder stays there', () {
+    final d = Download('t1', 2, 30, 100, Dl.ready, path: 'E:/HYFLIX/t1-2/a.mkv', root: 'E:/HYFLIX');
+    final b = Download.from(jsonDecode(jsonEncode(d.json('C:/usual'))), 'D:/new');
+    expect((b.root, b.path), ('E:/HYFLIX', 'E:/HYFLIX/t1-2/a.mkv'));
   });
 
   test('only complete links are taken, and torrents only when they are on', () {

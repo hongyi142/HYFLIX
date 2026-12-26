@@ -1,4 +1,5 @@
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart' hide Title;
 import '../data.dart';
 import '../fetch.dart';
@@ -30,7 +31,7 @@ class _ChooseVideoState extends State<ChooseVideo> {
   Future<void> pickFile() async {
     final f = await openFile(
       acceptedTypeGroups: [
-        XTypeGroup(label: tr('Videos'), extensions: [if (!widget.download) ...videoEnds, 'torrent'], mimeTypes: [if (!widget.download) 'video/*', 'application/x-bittorrent'], uniformTypeIdentifiers: [if (!widget.download) 'public.movie', 'org.bittorrent.torrent']),
+        XTypeGroup(label: tr('Videos'), extensions: [if (!widget.download) ...videoEnds, if (!kIsWeb) 'torrent'], mimeTypes: [if (!widget.download) 'video/*', if (!kIsWeb) 'application/x-bittorrent'], uniformTypeIdentifiers: [if (!widget.download) 'public.movie', 'org.bittorrent.torrent']),
       ],
     );
     if (f == null || !mounted) return;
@@ -49,12 +50,12 @@ class _ChooseVideoState extends State<ChooseVideo> {
     children: [
       Semantics(header: true, child: T('Choose a video for this ${widget.ep == 0 ? 'movie' : 'episode'}', z: widget.small ? 22 : 28, w: 700, ls: -.02, h: 1.2, a: TextAlign.center)),
       const SizedBox(height: 10),
-      T(widget.download ? 'Download from a direct link, a magnet link or a torrent file.' : 'Play a file on this device, a direct link, a magnet link or a torrent file.', z: 16, c: const Color(0xffd9dae0), h: 1.5, a: TextAlign.center),
+      T(kIsWeb ? 'Play a file on this device or a direct link.' : widget.download ? 'Download from a direct link, a magnet link or a torrent file.' : 'Play a file on this device, a direct link, a magnet link or a torrent file.', z: 16, c: const Color(0xffd9dae0), h: 1.5, a: TextAlign.center),
       const SizedBox(height: 22),
       SizedBox(width: double.infinity, child: Btn(widget.download ? 'Choose a torrent file' : 'Choose a file', look: Look.white, onTap: pickFile)),
       if (fileErr.isNotEmpty) errorLine(fileErr),
       const SizedBox(height: 20),
-      Field('Link', ctrl: link, hint: 'https:// / magnet:', error: linkErr.isEmpty ? null : linkErr, type: TextInputType.url, h: 48, r: 14, fs: 16, onChange: (_) => linkErr.isEmpty ? null : setState(() => linkErr = ''), onSubmit: (_) => openLink()),
+      Field('Link', ctrl: link, hint: kIsWeb ? 'https://' : 'https:// / magnet:', error: linkErr.isEmpty ? null : linkErr, type: TextInputType.url, h: 48, r: 14, fs: 16, onChange: (_) => linkErr.isEmpty ? null : setState(() => linkErr = ''), onSubmit: (_) => openLink()),
       const SizedBox(height: 12),
       SizedBox(width: double.infinity, child: Btn(widget.download ? 'Download link' : 'Play link', onTap: openLink)),
     ],

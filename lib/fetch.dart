@@ -5,6 +5,8 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'api.dart';
 import 'data.dart';
 import 'state.dart';
 import 'torrent.dart';
@@ -52,10 +54,51 @@ String? wrongWith(String text) {
   } else if (u == null || !(u.isScheme('https') || u.isScheme('http')) || u.host.isEmpty) {
     return 'Paste a full link, starting with https://';
   }
+  if (kIsWeb && isTorrent(text)) return torrentsApp;
+  // Browsers block these without a word.
+  if (kIsWeb && u.isScheme('http') && Uri.base.isScheme('https')) return 'In a browser, links have to start with https://';
   return isTorrent(text) && app.torrents == 'Off' ? torrentsOff : null;
 }
 
-const torrentsOff = 'Torrents are off. Turn them on in Settings, Torrents.';
+const torrentsApp = 'Torrents only play in the HYFLIX app.';
+
+const torrentsOff = 'Torrents are off. Turn them on in Settings, Sources.';
+
+/// Finds a subtitle on the internet and saves it in [dir]. Gives the file, if there is one,
+/// and where to go on for another. [lang] is en or zh.
+Future<(File?, int?)> saveSubs(String k, int ep, String lang, Directory dir, String name, {int from = 0}) async {
+  final (text, ext, next) = await findSubs(k, ep, lang, from: from);
+  if (text == null) return (null, null);
+  final f = File('${dir.path}/$name.$ext');
+  await f.writeAsString(text);
+  return (f, next);
+}
+
+/// The same, without saving: its text and kind.
+Future<(String?, String, int?)> findSubs(String k, int ep, String lang, {int from = 0}) async {
+  final e = ep == 0 ? null : episodesOf(k).elementAtOrNull(ep - 1);
+  if (ep > 0 && e == null) throw const Trouble('Something went wrong. Try again.');
+  final d = await api.subs({
+    'k': k,
+    'lang': lang,
+    if (e != null) ...{'season': '${e.season}', 'episode': '${e.inSeason}'},
+    if (from > 0) 'from': '$from',
+  });
+  final text = d['text'], next = d['next'];
+  if (text is! String || !subEnds.contains(d['ext'])) return (null, '', null);
+  return (text, d['ext'] as String, next is int ? next : null);
+}
+
+const subEnds = ['srt', 'ass', 'vtt'];
+
+/// The subtitle that came along with a download.
+Future<File?> savedSubs(Directory dir, String lang) async {
+  for (final x in subEnds) {
+    final f = File('${dir.path}/hyflix-$lang.$x');
+    if (await f.exists()) return f;
+  }
+  return null;
+}
 
 /// Saves [d] into [dir] and returns the file to play. Picks up where it left off.
 /// Swapped out in tests.

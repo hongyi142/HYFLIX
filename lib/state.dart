@@ -18,17 +18,19 @@ class Watch {
   final double p; // 0 to 100
   final DateTime at;
   String get when => dayOf(at);
-  bool get done => p >= 97;
+  /// The rest is credits.
+  bool get done => p >= 95;
 }
 
 enum Dl { downloading, checking, waiting, paused, failed, ready }
 
 class Download {
-  Download(this.k, this.ep, this.mb, this.p, this.st, {this.src = '', this.part, this.path = '', this.note = ''});
+  Download(this.k, this.ep, this.mb, this.p, this.st, {this.src = '', this.part, this.path = '', this.note = '', this.root, this.subs = false, this.keep = false});
 
   /// Places are kept from the video folder, which can move between app updates on phones.
-  Download.from(Json j, String folder) : this(j['k'], j['ep'], j['mb'], j['p'], Dl.values.byName(j['st']), src: j['src'], part: j['part'], path: j['path'] == '' ? '' : '$folder/${j['path']}', note: j['note']);
-  Json json(String folder) => {'k': k, 'ep': ep, 'mb': mb, 'p': p, 'st': (st == Dl.checking ? Dl.waiting : st).name, 'src': src, 'part': part, 'path': path.isEmpty ? '' : path.substring(folder.length + 1), 'note': note};
+  /// A folder the person chose stays where it is.
+  Download.from(Json j, String folder) : this(j['k'], j['ep'], j['mb'], j['p'], Dl.values.byName(j['st']), src: j['src'], part: j['part'], path: j['path'] == '' ? '' : '${j['root'] ?? folder}/${j['path']}', note: j['note'], root: j['root'], subs: j['subs'] == true, keep: j['keep'] == true);
+  Json json(String folder) => {'k': k, 'ep': ep, 'mb': mb, 'p': p, 'st': (st == Dl.checking ? Dl.waiting : st).name, 'src': src, 'part': part, 'path': path.isEmpty ? '' : path.substring((root ?? folder).length + 1), 'note': note, 'root': root, 'subs': subs, 'keep': keep};
 
   final String k;
   final int ep;
@@ -36,6 +38,15 @@ class Download {
   /// The link or torrent it comes from, and which of the torrent's files.
   final String src;
   String? part;
+
+  /// The chosen folder it is in, null for the usual one.
+  final String? root;
+
+  /// Whether its subtitles have been looked for.
+  bool subs;
+
+  /// The person brought it back after it was removed for being watched.
+  bool keep;
 
   /// Megabytes in all, 0 until known. [path] is the file to play once it's ready.
   double mb, p;
@@ -97,8 +108,31 @@ class Downloads extends ChangeNotifier {
   Timer? _save;
   int _turn = 0;
 
-  /// Where videos are kept, empty until known.
-  String get folder => _home?.path ?? '';
+  /// The usual place for videos, empty until known.
+  String get _usual => _home?.path ?? '';
+
+  /// Where new videos go when the person chose a folder. Kept on this device only.
+  String? _to;
+  String get folder => _to ?? _usual;
+
+  /// Saves new videos in [picked] from now on. The ones already here stay where they are.
+  Future<void> moveTo(String picked) async {
+    var at = picked.replaceAll('\\', '/').replaceFirst(RegExp(r'/+$'), '');
+    // A folder of its own, so nothing of the person's gets mixed in.
+    if (at.split('/').last != 'HYFLIX') at = '$at/HYFLIX';
+    final probe = File('$at/.hyflix');
+    try {
+      await probe.create(recursive: true);
+      await probe.delete();
+    } on FileSystemException {
+      throw const Trouble('HYFLIX can’t save there. Choose another folder.');
+    }
+    if (_home == null) return;
+    _to = at.toLowerCase() == _usual.replaceAll('\\', '/').toLowerCase() ? null : at;
+    _keep();
+    notifyListeners();
+    _space().ignore();
+  }
 
   /// Megabytes left on this device. Null when it can't be told.
   double? free;
@@ -122,7 +156,7 @@ class Downloads extends ChangeNotifier {
     notifyListeners();
   }
 
-  String _dir(Download d) => '$folder/${d.k}-${d.ep}';
+  String _dir(Download d) => '${d.root ?? _usual}/${d.k}-${d.ep}';
 
   Future<void> _run(Download d, Stop stop) async {
     if (stop.on) return;
@@ -138,6 +172,7 @@ class Downloads extends ChangeNotifier {
         ..note = ''
         ..st = Dl.ready;
       _space().ignore();
+      _subs().ignore();
     } catch (e) {
       // Paused or deleted, which already shows.
       if (stop.on) return;
@@ -153,6 +188,34 @@ class Downloads extends ChangeNotifier {
     }
   }
 
+  bool _asking = false;
+
+  /// Gets the subtitles for finished downloads, so they also show without a connection.
+  /// What fails now is tried again with the next download or start.
+  Future<void> _subs() async {
+    if (_home == null || _asking) return;
+    _asking = true;
+    final tried = <Download>{};
+    try {
+      while (true) {
+        final d = items.where((x) => x.st == Dl.ready && !x.subs && !tried.contains(x)).firstOrNull;
+        if (d == null) return;
+        tried.add(d);
+        try {
+          for (final lang in const ['en', 'zh']) {
+            if (await savedSubs(dirOf(d), lang) == null) await saveSubs(d.k, d.ep, lang, dirOf(d), 'hyflix-$lang');
+          }
+          d.subs = true;
+          _keep();
+        } catch (_) {} // No connection, or deleted meanwhile.
+      }
+    } finally {
+      _asking = false;
+    }
+  }
+
+  Directory dirOf(Download d) => Directory(_dir(d));
+
   void set(List<Download> v) {
     items = v;
     _next();
@@ -163,7 +226,7 @@ class Downloads extends ChangeNotifier {
 
   void add(String k, int ep, String src, [String? part]) {
     if (of(k, ep) != null) return;
-    items = [...items, Download(k, ep, 0, 0, Dl.waiting, src: src, part: part)];
+    items = [...items, Download(k, ep, 0, 0, Dl.waiting, src: src, part: part, root: _to)];
     _next();
   }
 
@@ -236,16 +299,27 @@ class Downloads extends ChangeNotifier {
     final home = Platform.environment['USERPROFILE'];
     final dir = Directory(Platform.isWindows && home != null ? '$home/Videos/HYFLIX' : '${at.path}/videos');
     var old = <Download>[];
+    String? to;
     try {
       final f = _list(at, who);
       if (await f.exists()) {
         final j = jsonDecode(await f.readAsString());
         learn(j['titles']);
         old = [for (final x in j['items']) Download.from(x, dir.path)];
-        _bin.addAll([for (final x in j['bin']) '${dir.path}/$x']);
+        to = j['to'];
+        _bin.addAll([for (final String x in j['bin']) x.contains('/') ? x : '${dir.path}/$x']);
       }
       for (final x in old) {
-        if (x.st == Dl.ready && !await File(x.path).exists()) {
+        // Its drive is back.
+        if (x.st == Dl.failed && x.p == 100 && x.path.isNotEmpty && await File(x.path).exists()) {
+          x
+            ..st = Dl.ready
+            ..note = '';
+        } else if (x.st == Dl.ready && x.root != null && !await Directory(x.root!).exists()) {
+          x
+            ..st = Dl.failed
+            ..note = 'The folder is missing. Connect its drive, then open HYFLIX again.';
+        } else if (x.st == Dl.ready && !await File(x.path).exists()) {
           x
             ..st = Dl.failed
             ..p = 0
@@ -259,8 +333,11 @@ class Downloads extends ChangeNotifier {
     if (turn != _turn) return;
     _file = _list(at, who);
     _home = dir;
+    _to = to;
     set([...old, ...items]);
     _empty().ignore();
+    _subs().ignore();
+    app.tidy();
     api.need();
   }
 
@@ -285,6 +362,7 @@ class Downloads extends ChangeNotifier {
     _write();
     _file = null;
     _home = null;
+    _to = null;
     _bin.clear();
     set([]);
     stop();
@@ -314,8 +392,9 @@ class Downloads extends ChangeNotifier {
       // Swapped in whole, so a crash halfway can't damage the list.
       File('${f.path}.new')
         ..writeAsStringSync(jsonEncode({
-          'items': [for (final x in items) x.json(folder)],
-          'bin': [for (final x in _bin) x.substring(folder.length + 1)],
+          'items': [for (final x in items) x.json(_usual)],
+          'to': _to,
+          'bin': [for (final x in _bin) x.startsWith('$_usual/') ? x.substring(_usual.length + 1) : x],
           // Names and episodes, so downloads also open without a connection.
           'titles': [for (final k in {for (final x in items) x.k}) if (titleOf(k).known) {...titleOf(k).j}..remove('similar')],
         }))
@@ -328,7 +407,7 @@ class Downloads extends ChangeNotifier {
   Future<void> _space() async {
     if (_home == null || Platform.isIOS) return;
     try {
-      final r = Platform.isWindows ? await Process.run('powershell', ['-NoProfile', '-Command', '(Get-PSDrive ${folder[0]}).Free']) : await Process.run('df', ['-Pk', _home!.parent.path]);
+      final r = Platform.isWindows ? await Process.run('powershell', ['-NoProfile', '-Command', '(Get-PSDrive ${folder[0]}).Free']) : await Process.run('df', ['-Pk', _to ?? _home!.parent.path]);
       final out = '${r.stdout}'.trim();
       final n = Platform.isWindows ? double.tryParse(out) : double.parse(out.split('\n').last.split(RegExp(r'\s+'))[3]) * 1024;
       free = n == null ? null : n / 1e6;
@@ -369,6 +448,16 @@ class AppState extends ChangeNotifier {
   // Settings
   String quality = 'Auto', audio = 'Original', sub = 'Both', subSize = 'Medium', subColour = 'White';
   String dlQuality = '1080p', torrents = 'Off', speed = '1x';
+
+  /// Where playback looks first: 'Automatic', 'Torrents' or 'Video sites'.
+  String sourceOrder = 'Automatic';
+
+  /// The video site to ask first; empty means no preference.
+  String vodFirst = '';
+
+  /// Built-in video sites turned off, by id.
+  List<String> vodOff = [];
+  bool vodEnabled(String id) => !vodOff.contains(id);
   String get language => zh ? '简体中文' : 'English';
   set language(String v) => chinese.value = v == '简体中文';
   bool autoNext = true, skipIntros = false, subShade = false, cover = false, advancedFilters = false, wifiOnly = true, cleanUp = false;
@@ -386,8 +475,11 @@ class AppState extends ChangeNotifier {
   /// The file picked inside a torrent, by name.
   final parts = <(String, int), String>{};
 
+  /// Links found by the built-in sources. Kept for this session only, as they can expire.
+  final found = <(String, int), String>{};
+
   /// A finished download comes first, so it also plays without a connection.
-  String? videoFor(String k, int ep) => dl.ready(k, ep)?.path ?? videos[(k, ep)];
+  String? videoFor(String k, int ep) => dl.ready(k, ep)?.path ?? videos[(k, ep)] ?? found[(k, ep)];
 
   void update(VoidCallback f) {
     f();
@@ -429,6 +521,7 @@ class AppState extends ChangeNotifier {
     dl.close();
     videos.clear();
     parts.clear();
+    found.clear();
     torboxKey = '';
     toast.value = null;
     // The next person here starts with their own.
@@ -436,14 +529,50 @@ class AppState extends ChangeNotifier {
     update(() => signedIn = false);
   }
 
-  /// Latest unfinished entry per title, newest first.
+  /// Where to go on in each title, latest first. After a finished episode that is
+  /// the next one, once it is out.
   List<Watch> get continuing {
     final seen = <String>{};
-    return hist.where((w) => seen.add(w.k)).where((w) => !w.done).toList();
+    return hist.where((w) => seen.add(w.k)).map((w) {
+      if (!w.done) return w;
+      if (w.ep == 0 || titleOf(w.k).full && w.ep >= episodesOf(w.k).length) return null;
+      final then = watched(w.k, w.ep + 1);
+      return Watch(w.k, w.ep + 1, then == null || then.done ? 0 : then.p, w.at);
+    }).nonNulls.toList();
   }
 
   Watch? resume(String k) => continuing.where((w) => w.k == k).firstOrNull;
   Watch? watched(String k, int ep) => hist.where((w) => w.k == k && w.ep == ep).firstOrNull;
+
+  /// Removes downloads a day after they were finished, when that is switched on.
+  void tidy() {
+    // Not while something is playing: it may be one of them.
+    if (!cleanUp || keepPlace != null) return;
+    final day = DateTime.now().subtract(const Duration(days: 1));
+    bool old(Download d) {
+      final w = watched(d.k, d.ep);
+      if (d.st != Dl.ready || d.keep || w == null || !w.done || w.at.isAfter(day)) return false;
+      try {
+        // Downloaded again after it was watched, so it is wanted.
+        return File(d.path).lastModifiedSync().isBefore(w.at);
+      } on FileSystemException {
+        return false;
+      }
+    }
+
+    final gone = [for (final (i, d) in dl.items.indexed) if (old(d)) (i, d)], n = gone.length;
+    if (n == 0) return;
+    dl.remove([for (final (_, d) in gone) d]);
+    say(tx('Removed $n watched ${n == 1 ? 'download' : 'downloads'}', '已移除 $n 个看完的下载'), () {
+      for (final (_, d) in gone) {
+        d.keep = true;
+      }
+      dl.restore(gone.where((g) => dl.of(g.$2.k, g.$2.ep) == null).toList());
+    });
+  }
+
+  /// Set by an open player: saves the place right now, before the app closes or is put away.
+  void Function()? keepPlace;
 
   void saveProgress(String k, int ep, double p) => update(() {
     hist = [Watch(k, ep, p, DateTime.now()), ...hist.where((w) => w.k != k || w.ep != ep)];
@@ -459,6 +588,7 @@ class AppState extends ChangeNotifier {
 
   Json _settings() => {
     'quality': quality, 'audio': audio, 'sub': sub, 'subSize': subSize, 'subColour': subColour, 'dlQuality': dlQuality, 'torrents': torrents, 'speed': speed, //
+    'sourceOrder': sourceOrder, 'vodFirst': vodFirst, 'vodOff': [...vodOff], //
     'autoNext': autoNext, 'skipIntros': skipIntros, 'subShade': subShade, 'cover': cover, 'advancedFilters': advancedFilters, 'wifiOnly': wifiOnly, 'cleanUp': cleanUp, 'recent': [...recent],
   };
 
@@ -470,7 +600,7 @@ class AppState extends ChangeNotifier {
     }
     return {
       for (final k in list) 'list/$k': {'at': _listed[k]},
-      for (final w in hist) 'hist/${w.k}/${w.ep}': {'p': (w.p * 10).round() / 10, 'at': w.at.millisecondsSinceEpoch},
+      for (final w in hist) 'hist/${w.k}/${w.ep}': {'p': (w.p * 100).round() / 100, 'at': w.at.millisecondsSinceEpoch},
       for (final MapEntry(key: (k, ep), value: src) in videos.entries)
         if (_shared(src)) 'video/$k/$ep': {'src': src, 'part': parts[(k, ep)]},
       for (final MapEntry(key: k, value: b) in covers.entries)
@@ -482,7 +612,8 @@ class AppState extends ChangeNotifier {
   /// Files on this device mean nothing on another one.
   Json keepHere() => {
     for (final MapEntry(key: (k, ep), value: src) in videos.entries)
-      if (!_shared(src)) '$k/$ep': {'src': src, 'part': parts[(k, ep)]},
+      // A browser forgets a picked file when the page closes.
+      if (!_shared(src) && !src.startsWith('blob:')) '$k/$ep': {'src': src, 'part': parts[(k, ep)]},
   };
   static bool _shared(String src) => RegExp('^(https?:|magnet:)').hasMatch(src);
 
@@ -523,6 +654,10 @@ class AppState extends ChangeNotifier {
     dlQuality = get('dlQuality', dlQuality);
     torrents = get('torrents', torrents);
     speed = get('speed', speed);
+    final so = get('sourceOrder', sourceOrder);
+    sourceOrder = const {'Automatic', 'Torrents', 'Video sites'}.contains(so) ? so : 'Automatic';
+    vodFirst = get('vodFirst', vodFirst);
+    vodOff = [for (final x in (s['vodOff'] is List ? s['vodOff'] as List : const [])) '$x'];
     autoNext = get('autoNext', autoNext);
     skipIntros = get('skipIntros', skipIntros);
     subShade = get('subShade', subShade);
