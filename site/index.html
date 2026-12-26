@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Download HYFLIX</title>
+<meta name="description" content="Movies, shows and anime on your computer and phone. Download HYFLIX for Windows, Mac and Android.">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="preload" href="inter.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face { font-family: Inter; src: url(inter.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+:root { --red: #e50914; --page: #0a0a0a; --card: #161617; --soft: #b8b8bd; color-scheme: dark; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--page); color: #fff; font: 1rem/1.5 Inter, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, p, ol { margin: 0; }
+a:focus-visible, button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+
+header { position: absolute; z-index: 1; inset: 0 0 auto; padding: 1.125rem clamp(1.25rem, 3.4vw, 3rem); display: flex; align-items: center; justify-content: space-between; }
+header img { height: 2rem; width: auto; display: block; }
+#lang { height: 2.75rem; padding: 0 1.125rem; border: 0; border-radius: 1.375rem; font: inherit; font-size: .9375rem; font-weight: 600; color: #fff; background: rgba(28, 28, 32, .62); -webkit-backdrop-filter: blur(24px) saturate(170%); backdrop-filter: blur(24px) saturate(170%); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .13); cursor: pointer; }
+
+.hero { position: relative; overflow: hidden; min-height: clamp(35rem, 90vh, 56rem); min-height: clamp(35rem, 90svh, 56rem); padding: 6rem 1.25rem 4rem; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.hero > * { position: relative; }
+#wall { --w: 196px; --gap: 14px; position: absolute; left: 50%; top: 50%; display: flex; gap: var(--gap); transform: translate(-50%, -50%) rotate(-10deg); }
+#wall div { display: flex; flex-direction: column; gap: var(--gap); }
+#wall div:nth-child(even) { margin-top: calc(var(--w) * -.75); }
+#wall img { display: block; width: var(--w); height: calc(var(--w) * 1.5); border-radius: 10px; object-fit: cover; object-position: 66% center; }
+.shade { position: absolute; inset: 0; background: radial-gradient(ellipse 58% 56% at 50% 50%, rgba(10, 10, 10, .9) 30%, rgba(10, 10, 10, .5) 100%), linear-gradient(180deg, rgba(10, 10, 10, .85), rgba(10, 10, 10, 0) 26%), linear-gradient(0deg, var(--page) 2%, rgba(10, 10, 10, 0) 42%); }
+h1 { font-size: clamp(3.375rem, 7.2vw, 6.5rem); line-height: 1; font-weight: 800; letter-spacing: -.045em; }
+h1 span { color: #ff1f2b; }
+.hero p { margin-top: 1.25rem; max-width: 35rem; font-size: clamp(1.125rem, 1.6vw, 1.375rem); line-height: 1.45; font-weight: 500; color: #ececf0; text-wrap: balance; }
+.hero #note { min-height: 1.5em; margin-top: .875rem; font-size: .9375rem; color: #d2d2d7; }
+
+.button { display: inline-flex; align-items: center; gap: .5625rem; height: 2.875rem; padding: 0 1.5rem; border-radius: 2rem; font-weight: 600; color: #fff; background: rgba(255, 255, 255, .16); text-decoration: none; white-space: nowrap; transition: transform .1s ease-out, filter .2s; }
+.button svg { width: 1.25rem; height: 1.25rem; }
+#main { height: 3.75rem; margin-top: 2.125rem; padding: 0 2.125rem 0 1.75rem; font-size: 1.1875rem; }
+#main, .mine .get { background: var(--red); }
+.button:active, #lang:active { transform: scale(.97); }
+
+main > section { max-width: 73.5rem; margin: 0 auto; padding: 3rem 1.25rem 6rem; text-align: center; }
+h2 { font-size: clamp(2.125rem, 3.6vw, 3.25rem); line-height: 1.08; font-weight: 700; letter-spacing: -.032em; }
+h2 + p { margin-top: .875rem; font-size: clamp(1.0625rem, 1.4vw, 1.25rem); color: var(--soft); }
+:lang(zh-Hans) :is(h1, h2) { letter-spacing: 0; line-height: 1.15; }
+#cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.25rem; margin-top: 3.25rem; }
+.card { min-height: 32.5rem; padding: 2.375rem 1.75rem 0; border-radius: 28px; overflow: hidden; background: var(--card); display: flex; flex-direction: column; align-items: center; transition: background-color .25s; }
+.mark { width: 34px; height: 34px; fill: #fff; flex: none; }
+h3 { margin-top: .875rem; font-size: 1.875rem; line-height: 1.15; font-weight: 700; letter-spacing: -.024em; }
+.card p { margin-top: .5rem; color: var(--soft); }
+.before, .after { flex: 1; align-self: stretch; display: flex; flex-direction: column; align-items: center; }
+.get { margin-top: 1.25rem; }
+.after ol { align-self: stretch; margin-top: 1.75rem; padding: 0; list-style: none; counter-reset: step; text-align: left; font-size: 1.0625rem; line-height: 1.45; color: #ececf0; }
+.after li { counter-increment: step; position: relative; padding-left: 1.625rem; }
+.after li + li { margin-top: 1rem; }
+.after li::before { content: counter(step); position: absolute; left: 0; font-weight: 700; color: #fff; }
+.again { margin: auto 0 1.5rem; padding: .625rem .75rem; font-weight: 600; color: #fff; text-underline-offset: 4px; }
+
+/* The app on each device: a still picture that runs off the foot of the card. */
+.shot { position: relative; flex: none; width: 300px; max-width: 100%; height: 256px; margin-top: auto; border-radius: 12px 12px 0 0; overflow: hidden; background: #0b0b0d; box-shadow: 0 0 0 1px rgba(255, 255, 255, .16), 0 24px 60px rgba(0, 0, 0, .6); text-align: left; transition: transform .45s cubic-bezier(.2, .8, .2, 1); }
+.bar { height: 24px; padding: 0 11px; display: flex; align-items: center; gap: 6px; background: #2a2a2d; }
+.win { justify-content: flex-end; }
+.bar i { width: 9px; height: 9px; border-radius: 50%; background: #ff5f57; }
+.bar i:nth-child(2) { background: #febc2e; }
+.bar i:nth-child(3) { background: #28c840; }
+.scene { position: relative; height: 172px; padding: 0 16px 14px; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 8px; }
+.scene img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; -webkit-mask: linear-gradient(0deg, transparent 3%, #000 62%); mask: linear-gradient(0deg, transparent 3%, #000 62%); }
+.scene b, .play { position: relative; }
+.scene b { font-size: 21px; line-height: 1; letter-spacing: -.03em; }
+.play { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 11px; border-radius: 11px; background: #fff; color: #000; font-size: 11px; font-weight: 600; }
+.play svg { width: 8px; height: 8px; }
+.row { display: flex; gap: 8px; padding: 0 16px; }
+.row img { flex: none; width: 92px; height: 56px; border-radius: 6px; object-fit: cover; }
+.phone { width: 196px; height: 250px; border-radius: 26px 26px 0 0; box-shadow: 0 0 0 5px #3a3a3e, 0 24px 60px rgba(0, 0, 0, .6); }
+.phone .scene { height: 236px; align-items: center; }
+.phone .scene b { font-size: 19px; }
+.phone .row { padding: 0 12px; }
+.phone .row img { width: 76px; height: 48px; }
+.lens { position: absolute; z-index: 1; left: 50%; top: 9px; width: 9px; height: 9px; margin-left: -4.500px; border-radius: 50%; background: #000; }
+
+footer { padding: 0 1.25rem 2.5rem; text-align: center; font-size: .875rem; color: #98989d; }
+
+@media (hover: hover) {
+  .button:hover, #lang:hover { filter: brightness(1.12); }
+  .card:hover { background: #1d1d1f; }
+  /* The shadow below keeps the card's foot covered while the picture is lifted. */
+  .card:hover .shot { transform: translateY(-8px); box-shadow: 0 8px 0 #0b0b0d, 0 0 0 1px rgba(255, 255, 255, .16), 0 24px 60px rgba(0, 0, 0, .6); }
+  .card:hover .phone { box-shadow: 0 8px 0 #0b0b0d, 0 0 0 5px #3a3a3e, 0 8px 0 5px #3a3a3e, 0 24px 60px rgba(0, 0, 0, .6); }
+}
+@media (max-width: 960px) {
+  #cards { grid-template-columns: minmax(0, 26rem); justify-content: center; gap: .875rem; margin-top: 2rem; }
+  .card { min-height: 29.5rem; padding-top: 1.875rem; }
+  .shot { height: 228px; }
+  main > section { padding-bottom: 4rem; }
+}
+@media (max-width: 640px) {
+  #wall { --w: 128px; --gap: 10px; }
+  .shade { background: radial-gradient(ellipse 95% 46% at 50% 50%, rgba(10, 10, 10, .9) 30%, rgba(10, 10, 10, .5) 100%), linear-gradient(180deg, rgba(10, 10, 10, .85), rgba(10, 10, 10, 0) 26%), linear-gradient(0deg, var(--page) 2%, rgba(10, 10, 10, 0) 42%); }
+  header img { height: 1.625rem; }
+  #main { height: 3.5rem; font-size: 1.125rem; }
+  h1 span { display: block; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  * { transition: none !important; }
+  .card:hover .shot { transform: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  #lang { background: #1c1c20; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="down" viewBox="0 0 24 24"><path d="M12 4v11M7.500 10.500L12 15l4.500-4.500M5 19.500h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol></svg>
+<header>
+  <img src="logo.png" alt="HYFLIX" width="280" height="96">
+  <button id="lang" type="button" lang="zh" aria-label="中文, switch to Chinese">中文</button>
+</header>
+<main>
+  <div class="hero">
+    <div id="wall" aria-hidden="true"></div>
+    <div class="shade"></div>
+    <h1 data-zh="随处&lt;span&gt;畅看。&lt;/span&gt;">Watch <span>anywhere.</span></h1>
+    <p data-zh="电影、剧集和动漫，电脑手机都能看。免费，为你而做。">Movies, shows and anime on your computer and phone. Free and built for you.</p>
+    <a class="button" id="main" href="#platforms"><svg aria-hidden="true"><use href="#down"/></svg><span>Download HYFLIX</span></a>
+    <p id="note" role="status"></p>
+  </div>
+  <section id="platforms">
+    <h2 data-zh="选择你的平台">Choose your platform</h2>
+    <p data-zh="选择适合你设备的版本。">Pick the version that fits your device.</p>
+    <div id="cards">
+      <article class="card" id="windows" data-file="hyflix-windows.zip">
+        <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801"/></svg>
+        <h3>Windows</h3>
+        <div class="before">
+          <p><span data-zh="Windows 10 或以上">Windows 10 or later</span><span class="size"></span></p>
+          <a class="button get" href="https://github.com/hongyi142/HYFLIX/releases/latest/download/hyflix-windows.zip" aria-label="Download for Windows" data-zh-label="下载 Windows 版"><svg aria-hidden="true"><use href="#down"/></svg><span data-zh="下载">Download</span></a>
+          <div class="shot" aria-hidden="true"><div class="bar win"><svg width="58" height="10" viewBox="0 0 58 10" fill="none" stroke="#d2d2d7"><path d="M1 5.500h8M25.500 1.500h7v7h-7zM49 1l8 8M57 1l-8 8"/></svg></div>
+            <div class="scene"><img src="art/orbit.svg" alt="" style="object-position:60%"><b>Last Orbit</b><span class="play"><svg viewBox="0 0 8 8"><path d="M1 0l7 4-7 4z"/></svg><span data-zh="播放">Play</span></span></div>
+            <div class="row"><img src="art/harbour.svg" alt=""><img src="art/market.svg" alt=""><img src="art/wheel.svg" alt=""></div>
+          </div>
+        </div>
+        <div class="after" hidden>
+          <p data-zh="正在下载。接下来：">Downloading. Next:</p>
+          <ol>
+            <li data-zh="打开下载的文件，选择“全部解压缩”。">Open the downloaded file and choose Extract all.</li>
+            <li data-zh="在新文件夹中打开 HYFLIX。">Open HYFLIX in the new folder.</li>
+            <li data-zh="如果出现蓝色警告，点“更多信息”，再点“仍要运行”。">If Windows shows a blue warning, choose More info, then Run anyway.</li>
+          </ol>
+          <a class="again" href="https://github.com/hongyi142/HYFLIX/releases/latest/download/hyflix-windows.zip" data-zh="重新下载">Download again</a>
+        </div>
+      </article>
+      <article class="card" id="mac" data-file="hyflix-macos.dmg">
+        <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.8-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11z"/></svg>
+        <h3>Mac</h3>
+        <div class="before">
+          <p><span data-zh="macOS 10.15 或以上">macOS 10.15 or later</span><span class="size"></span></p>
+          <a class="button get" href="https://github.com/hongyi142/HYFLIX/releases/latest/download/hyflix-macos.dmg" aria-label="Download for Mac" data-zh-label="下载 Mac 版"><svg aria-hidden="true"><use href="#down"/></svg><span data-zh="下载">Download</span></a>
+          <div class="shot" aria-hidden="true"><div class="bar"><i></i><i></i><i></i></div>
+            <div class="scene"><img src="art/bridge.svg" alt="" style="object-position:50%"><b>Moon Bridge</b><span class="play"><svg viewBox="0 0 8 8"><path d="M1 0l7 4-7 4z"/></svg><span data-zh="播放">Play</span></span></div>
+            <div class="row"><img src="art/peaks.svg" alt=""><img src="art/rail.svg" alt=""><img src="art/balloon.svg" alt=""></div>
+          </div>
+        </div>
+        <div class="after" hidden>
+          <p data-zh="正在下载。接下来：">Downloading. Next:</p>
+          <ol>
+            <li data-zh="打开下载的文件。">Open the downloaded file.</li>
+            <li data-zh="把 HYFLIX 拖到“应用程序”，然后打开。">Drag HYFLIX into Applications, then open it.</li>
+            <li data-zh="如果 Mac 阻止打开，前往“系统设置”的“隐私与安全性”，点“仍要打开”。">If your Mac blocks it, go to System Settings, Privacy &amp; Security, and choose Open Anyway.</li>
+          </ol>
+          <a class="again" href="https://github.com/hongyi142/HYFLIX/releases/latest/download/hyflix-macos.dmg" data-zh="重新下载">Download again</a>
+        </div>
+      </article>
+      <article class="card" id="android" data-file="hyflix-android.apk">
+        <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18c0 .55.45 1 1 1h1v3.5c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5V19h2v3.5c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5V19h1c.55 0 1-.45 1-1V8H6v10zM3.5 8C2.67 8 2 8.67 2 9.5v7c0 .83.67 1.5 1.5 1.5S5 17.33 5 16.5v-7C5 8.67 4.33 8 3.5 8zm17 0c-.83 0-1.5.67-1.5 1.5v7c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5v-7c0-.83-.67-1.5-1.5-1.5zm-4.97-5.84l1.3-1.3c.2-.2.2-.51 0-.71-.2-.2-.51-.2-.71 0l-1.48 1.48C13.85 1.23 12.95 1 12 1c-.96 0-1.86.23-2.66.63L7.85.15c-.2-.2-.51-.2-.71 0-.2.2-.2.51 0 .71l1.31 1.31C6.97 3.26 6 5.01 6 7h12c0-1.99-.97-3.75-2.47-4.84zM10 5H9V4h1v1zm5 0h-1V4h1v1z"/></svg>
+        <h3>Android</h3>
+        <div class="before">
+          <p><span data-zh="Android 7 或以上">Android 7 or later</span><span class="size"></span></p>
+          <a class="button get" href="https://github.com/hongyi142/HYFLIX/releases/latest/download/hyflix-android.apk" aria-label="Download for Android" data-zh-label="下载 Android 版"><svg aria-hidden="true"><use href="#down"/></svg><span data-zh="下载">Download</span></a>
+          <div class="shot phone" aria-hidden="true"><span class="lens"></span>
+            <div class="scene"><img src="art/lanterns.svg" alt="" style="object-position:72%"><b>Nine Lanterns</b><span class="play"><svg viewBox="0 0 8 8"><path d="M1 0l7 4-7 4z"/></svg><span data-zh="播放">Play</span></span></div>
+            <div class="row"><img src="art/fox.svg" alt=""><img src="art/harbour.svg" alt=""><img src="art/rain.svg" alt=""></div>
+          </div>
+        </div>
+        <div class="after" hidden>
+          <p data-zh="正在下载。接下来：">Downloading. Next:</p>
+          <ol>
+            <li data-zh="打开下载的文件。">Open the downloaded file.</li>
+            <li data-zh="如果手机询问，请允许浏览器安装应用。">If your phone asks, allow your browser to install apps.</li>
+            <li data-zh="点“安装”，然后打开 HYFLIX。">Tap Install, then open HYFLIX.</li>
+          </ol>
+          <a class="again" href="https://github.com/hongyi142/HYFLIX/releases/latest/download/hyflix-android.apk" data-zh="重新下载">Download again</a>
+        </div>
+      </article>
+    </div>
+  </section>
+</main>
+<footer>© 2026 HYFLIX</footer>
+<script>
+const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
+
+// The poster wall. A shift of five per column keeps the same poster five columns apart.
+const posters = 'lanterns harbour orbit market peaks deep wheel bridge rail tunnel desert fox comet blades balloon ember ferry glass pond ring rooftop rain station pines'.split(' ');
+const columns = Math.ceil(Math.max(innerWidth, screen.width, screen.height) / (innerWidth > 640 ? 210 : 138)) + 2;
+$('#wall').innerHTML = Array.from({ length: columns }, (_, c) => '<div>' + Array.from({ length: 6 }, (_, r) =>
+  `<img src="art/${posters[(c * 5 + r) % posters.length]}.svg" alt="">`).join('') + '</div>').join('');
+
+// An iPad calls itself a Mac, but only the iPad has a touch screen.
+const ua = navigator.userAgent, touch = navigator.maxTouchPoints > 1;
+const apple = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touch);
+const device = apple ? null : /Android/.test(ua) ? 'android' : /Windows NT/.test(ua) ? 'windows' : /Macintosh/.test(ua) ? 'mac' : null;
+const mine = device && document.getElementById(device);
+const main = $('#main'), note = $('#note');
+if (mine) {
+  mine.classList.add('mine');
+  $('#cards').prepend(mine);
+  main.href = $('.get', mine).href;
+}
+
+let zh = /^zh/i.test(navigator.language), version = '', sizes = {}, started = false;
+try { zh = localStorage.lang ? localStorage.lang === 'zh' : zh; } catch {}
+$$('[data-zh]').forEach(el => el.dataset.en = el.innerHTML);
+$$('[data-zh-label]').forEach(el => el.dataset.enLabel = el.ariaLabel);
+
+function show() {
+  document.documentElement.lang = zh ? 'zh-Hans' : 'en';
+  document.title = zh ? '下载 HYFLIX' : 'Download HYFLIX';
+  $$('[data-zh]').forEach(el => el.innerHTML = zh ? el.dataset.zh : el.dataset.en);
+  $$('[data-zh-label]').forEach(el => el.setAttribute('aria-label', zh ? el.dataset.zhLabel : el.dataset.enLabel));
+  const lang = $('#lang');
+  lang.textContent = zh ? 'English' : '中文';
+  lang.lang = zh ? 'en' : 'zh';
+  lang.setAttribute('aria-label', zh ? 'English, 切换到英文' : '中文, switch to Chinese');
+  $$('.card').forEach(card => $('.size', card).textContent = sizes[card.dataset.file] ? (zh ? '，' : ', ') + sizes[card.dataset.file] : '');
+  const name = mine ? $('h3', mine).textContent : '';
+  $('span', main).textContent = !mine ? (zh ? '下载 HYFLIX' : 'Download HYFLIX') : zh ? `下载 ${name} 版` : `Download for ${name}`;
+  note.textContent = started ? (zh ? '正在下载。请按下面的步骤操作。' : 'Downloading. Follow the steps below.')
+    : apple ? (zh ? '目前还没有 iPhone 和 iPad 版。' : 'There is no iPhone or iPad version yet.')
+    : [version && (zh ? '版本 ' : 'Version ') + version, mine && sizes[mine.dataset.file]].filter(Boolean).join(zh ? '，' : ', ');
+}
+
+// The link itself starts the download; this only shows what to do next.
+function start(card, focus) {
+  $('.before', card).hidden = true;
+  $('.after', card).hidden = false;
+  if (card === mine) started = true;
+  if (focus) $('.again', card).focus({ preventScroll: true });
+  show();
+}
+$$('.card').forEach(card => $('.get', card).addEventListener('click', () => start(card, true)));
+if (mine) main.addEventListener('click', () => start(mine));
+$('#lang').addEventListener('click', () => {
+  zh = !zh;
+  try { localStorage.lang = zh ? 'zh' : 'en'; } catch {}
+  show();
+});
+
+show();
+// Only the version and sizes come from here. The links always fetch the latest release, so they work without it.
+fetch('https://api.github.com/repos/hongyi142/HYFLIX/releases/latest').then(r => r.ok ? r.json() : Promise.reject(r.status)).then(d => {
+  version = d.tag_name.replace(/^v/, '');
+  for (const a of d.assets) sizes[a.name] = Math.round(a.size / 1e6) + ' MB';
+  show();
+}).catch(e => console.warn('Could not read the latest release', e));
+</script>
+</body>
+</html>

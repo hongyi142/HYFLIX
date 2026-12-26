@@ -1,0 +1,8 @@
+[build]
+  publish = "site"
+
+# V1 shared this address, so old links keep working.
+[[redirects]]
+  from = "/download"
+  to = "/"
+  status = 301
