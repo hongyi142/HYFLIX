@@ -22,7 +22,7 @@ jobs:
         run: |
           git clone --quiet --depth 1 --branch 3.41.7 https://github.com/flutter/flutter.git "$HOME/flutter"
           echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
         id: engine
         with:
           path: packages/libtorrent_flutter/macos/liblibtorrent_flutter.dylib
@@ -32,6 +32,12 @@ jobs:
         run: |
           brew list boost >/dev/null 2>&1 || brew install boost
           bash tool/libtorrent_mac.sh
+      # Kept even if a later step fails.
+      - uses: actions/cache/save@v6
+        if: steps.engine.outputs.cache-hit != 'true'
+        with:
+          path: packages/libtorrent_flutter/macos/liblibtorrent_flutter.dylib
+          key: ${{ steps.engine.outputs.cache-primary-key }}
       - name: Check the engine and player load
         run: |
           flutter build macos --release -t tool/mac_check.dart
@@ -47,7 +53,8 @@ jobs:
             file -b "$f" | grep -q Mach-O || continue
             otool -L "$f" | grep -E '/opt/homebrew|/usr/local|/Users/' && { echo "needs a file only this Mac has: $f"; bad=1; }
             lipo "$f" -verify_arch arm64 x86_64 || { echo "not for both kinds of Mac: $f"; bad=1; }
-            new=$(vtool -show-build "$f" | awk '$1=="minos"||$1=="version"{split($2,v,"."); if (v[1]*100+v[2]>1015) print $2}' | sort -u)
+            # Apple Macs all start at macOS 11, so only the Intel half says how old a Mac can be.
+            new=$(vtool -arch x86_64 -show-build "$f" | awk '/LC_VERSION_MIN/{old=1} $1=="minos"||(old&&$1=="version"){split($2,v,"."); if (v[1]*100+v[2]>1015) print $2}' | sort -u)
             [ -z "$new" ] || { echo "needs macOS $new: $f"; bad=1; }
           done < <(find "$app" -type f -perm -u+x -o -type f -name '*.dylib')
           exit $bad
