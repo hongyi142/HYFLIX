@@ -1580,6 +1580,8 @@ class _PlayerState extends State<Player> {
             r: 24,
             fs: 16,
             tint: wash(.1),
+            // The next message can be typed straight away.
+            stay: true,
             onSubmit: (_) => post(),
             trail: Padding(padding: const EdgeInsets.all(2), child: Round('send', 'Send', post, look: Look.white, s: 44)),
           ),
