@@ -1,4 +1,4 @@
-/// Which sound tracks a video has, what they are called, and which one to play.
+/// Which sound and subtitle tracks a video has, what they are called, and which sound to play.
 library;
 
 import 'data.dart';
@@ -41,6 +41,35 @@ String tongueOf(Track x) {
   if (id == 'zh' && says(_tongues.first.$3)) return 'yue';
   return id ?? _tongues.where((t) => says(t.$3)).firstOrNull?.$1 ?? '';
 }
+
+final _old = RegExp('繁|tradit|cht|hant|[-_]tw|[-_]hk|(^|[^a-z])tc([^a-z]|\$)', caseSensitive: false), _simple = RegExp('简|simplif|chs|hans|[-_]cn|(^|[^a-z])sc([^a-z]|\$)', caseSensitive: false);
+
+/// The language of a subtitle, or empty when it doesn't say. Many files call every track English,
+/// so a title that names one language counts for more than the code.
+String writtenIn(Track x) {
+  // A file next to the video has its own name for a title. Only its ending tells: "The Italian Job.en.srt".
+  final file = RegExp(r'\.(srt|ass|ssa|vtt|sub|sup)$', caseSensitive: false).hasMatch(x.title);
+  final title = file ? x.title.split('.').reversed.elementAt(1) : x.title;
+  if (!file || x.title.split('.').length > 2) {
+    final named = {for (final t in _tongues) if (RegExp(t.$3, caseSensitive: false).hasMatch(title)) t.$1};
+    if (named.length == 1) return named.first;
+  }
+  final code = tongueOf(Track(x.id, lang: x.lang));
+  if (code.isNotEmpty) return code;
+  if (file && x.title.split('.').length < 3) return '';
+  if (RegExp('中').hasMatch(title) || _old.hasMatch('$title ${x.lang}') || _simple.hasMatch('$title ${x.lang}')) return 'zh';
+  for (final (id, codes) in const [('zh', 'zh|chi|zho'), ('en', 'en|eng'), ('ja', 'ja|jp|jpn'), ('ko', 'kor')]) {
+    if (RegExp('(^|[^a-z])($codes)([^a-z]|\$)', caseSensitive: false).hasMatch(title)) return id;
+  }
+  return '';
+}
+
+/// What to call the subtitle at [i] in a list.
+String writtenName(Track x, int i) => switch (writtenIn(x)) {
+  'zh' when _old.hasMatch('${x.title} ${x.lang}') => tx('Traditional Chinese', '繁体中文'),
+  'zh' when _simple.hasMatch('${x.title} ${x.lang}') => tx('Simplified Chinese', '简体中文'),
+  final id => _named(id) ?? tx('Subtitles ${i + 1}', '字幕 ${i + 1}'),
+};
 
 String? _named(String id) => switch (id) {
   'yue' => tx('Cantonese', '粤语'),

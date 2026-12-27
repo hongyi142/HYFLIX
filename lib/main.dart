@@ -13,11 +13,13 @@ import 'screens/title.dart';
 import 'shell.dart';
 import 'splash.dart';
 import 'state.dart';
+import 'remote.dart';
 import 'ui.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
+  await findTv();
   if (isDesktopOs && !kIsWeb) {
     await windowManager.ensureInitialized();
     await windowManager.setMinimumSize(const Size(400, 640));
@@ -85,8 +87,8 @@ class Hyflix extends StatelessWidget {
           child: ListenableBuilder(
             listenable: app,
             // The sign-in page has its own smaller sizes.
-            builder: (_, inside) => Zoom(app.signedIn ? zoom : 1, child: inside!),
-            child: Stack(children: [child!, const ToastHost()]),
+            builder: (_, inside) => Zoom(app.signedIn ? zoom : isTv ? .9 : 1, child: inside!),
+            child: Remote(child: Stack(children: [child!, const ToastHost()])),
           ),
         ),
       );
@@ -191,7 +193,8 @@ class _ToastHostState extends State<ToastHost> with SingleTickerProviderStateMix
       bottom: (f.desk ? 32 : 100 + f.pads.bottom) + (app.party == null ? 0 : 80),
       child: IgnorePointer(
         ignoring: !on,
-        child: AnimatedOpacity(
+        // The notice waits while a remote is in it.
+        child: FocusScope(node: toastScope, canRequestFocus: on, onFocusChange: (v) => v ? life.stop() : app.toast.value != null ? life.forward() : null, child: AnimatedOpacity(
           opacity: on ? 1 : 0,
           duration: ms(context, 200),
           child: AnimatedSlide(
@@ -237,7 +240,7 @@ class _ToastHostState extends State<ToastHost> with SingleTickerProviderStateMix
                     ),
             ),
           ),
-        ),
+        )),
       ),
     );
   }

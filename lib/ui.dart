@@ -7,6 +7,7 @@ import 'package:flutter/material.dart' hide Title;
 import 'package:flutter/services.dart';
 import 'data.dart';
 import 'icons.dart';
+import 'remote.dart';
 import 'state.dart';
 import 'words.dart';
 
@@ -65,7 +66,7 @@ Widget h2(String t, [double z = 22]) => Semantics(header: true, child: T(t, z: z
 // ---------- Layout
 
 /// In a browser, the computer or phone it runs on.
-bool get isDesktopOs => kIsWeb ? const {TargetPlatform.windows, TargetPlatform.macOS, TargetPlatform.linux}.contains(defaultTargetPlatform) : Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+bool get isDesktopOs => isTv ? false : kIsWeb ? const {TargetPlatform.windows, TargetPlatform.macOS, TargetPlatform.linux}.contains(defaultTargetPlatform) : Platform.isWindows || Platform.isMacOS || Platform.isLinux;
 
 /// Everything after signing in is drawn at this size, like zooming a web page.
 /// A mouse needs less room than a thumb. Tests change it to try both.
@@ -184,8 +185,12 @@ class Scrim extends StatelessWidget {
 /// Anything you can press. Shrinks the moment it is touched, shows a ring when
 /// reached by keyboard, and lifts under the mouse when [lift] is set.
 class Tap extends StatefulWidget {
-  const Tap({super.key, required this.child, required this.onTap, this.label, this.r = 22, this.lift = false, this.on, this.onHover, this.toggled, this.ringH});
+  const Tap({super.key, required this.child, required this.onTap, this.label, this.r = 22, this.lift = false, this.on, this.onHover, this.toggled, this.ringH, this.main = false, this.focus});
   final Widget child;
+
+  /// What the page is for. A TV remote starts there.
+  final bool main;
+  final FocusNode? focus;
   final VoidCallback? onTap;
   final String? label;
   final double r;
@@ -201,6 +206,35 @@ class Tap extends StatefulWidget {
 }
 
 class _TapState extends State<Tap> {
+  late final _spot = Reach();
+  FocusNode? _node;
+
+  @override
+  void initState() {
+    super.initState();
+    if (isTv) _node = (widget.focus ?? _spot)..addListener(_reached);
+  }
+
+  @override
+  void dispose() {
+    _node?.removeListener(_reached);
+    if (isTv) _spot.dispose();
+    super.dispose();
+  }
+
+  /// A card with buttons in it is only outlined while the remote is on the card itself.
+  void _reached() {
+    if (mounted && ring != _node!.hasPrimaryFocus) _outline(!ring);
+  }
+
+  void _outline(bool v) {
+    setState(() => ring = v);
+    if (!v) return;
+    // Flutter scrolls the card flush against the edge. Leave the page's margin, so the outline shows too.
+    final box = context.findRenderObject()! as RenderBox;
+    box.showOnScreen(rect: (isTv ? const EdgeInsets.fromLTRB(48, 150, 48, 48) : const EdgeInsets.symmetric(horizontal: 48, vertical: 16)).inflateRect(Offset.zero & box.size));
+  }
+
   bool down = false, ring = false, over = false;
   Offset? from;
 
@@ -210,12 +244,17 @@ class _TapState extends State<Tap> {
 
   @override
   Widget build(BuildContext context) {
-    final live = widget.onTap != null;
+    final live = widget.onTap != null, node = _node ?? widget.focus;
+    if (node is Reach) {
+      node
+        ..main = widget.main
+        ..on = widget.on ?? false;
+    }
     final scale = still(context)
         ? 1.0
         : down
         ? .97
-        : over && widget.lift
+        : (over || isTv && ring) && widget.lift
         ? 1.035
         : 1.0;
     return Semantics(
@@ -228,14 +267,9 @@ class _TapState extends State<Tap> {
       onTap: widget.onTap,
       child: FocusableActionDetector(
         enabled: live,
+        focusNode: node,
         mouseCursor: live ? SystemMouseCursors.click : MouseCursor.defer,
-        onShowFocusHighlight: (v) {
-          setState(() => ring = v);
-          if (!v) return;
-          // Flutter scrolls the card flush against the edge. Leave the page's margin, so the outline shows too.
-          final box = context.findRenderObject()! as RenderBox;
-          box.showOnScreen(rect: const EdgeInsets.symmetric(horizontal: 48, vertical: 16).inflateRect(Offset.zero & box.size));
-        },
+        onShowFocusHighlight: isTv ? null : _outline,
         onFocusChange: (v) => v ? widget.onHover?.call(true) : null,
         onShowHoverHighlight: (v) {
           setState(() => over = v);
@@ -387,7 +421,7 @@ class Btn extends StatelessWidget {
             decoration: BoxDecoration(borderRadius: BorderRadius.circular(r), color: switch (look) { Look.white => white, Look.red => brand, Look.bare => null, _ => wash(.16) }),
             child: b,
           );
-    return Opacity(opacity: dim ? .5 : 1, child: Tap(onTap: onTap, r: r, label: label ?? (text.isEmpty ? null : text), on: on, child: b));
+    return Opacity(opacity: dim ? .5 : 1, child: Tap(main: look == Look.white, onTap: onTap, r: r, label: label ?? (text.isEmpty ? null : text), on: on, child: b));
   }
 }
 
@@ -560,21 +594,38 @@ class Field extends StatelessWidget {
   final List<TextInputFormatter>? formats;
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) => isTv
+      ? Typed(
+          spot: (node, open, child) => Tap(focus: node, main: focus, r: r, ringH: 0, label: name ?? label, onTap: open, child: _column(context, child)),
+          box: (node, done, ring) => _text(context, node, done, ring),
+        )
+      : _column(context, _text(context));
+
+  Widget _column(BuildContext context, Widget text) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     mainAxisSize: MainAxisSize.min,
     children: [
       if (label != null) Padding(padding: const EdgeInsets.only(bottom: 7), child: ExcludeSemantics(child: T(label!, z: fs < 16 ? 13 : 15, w: 600))),
       SizedBox(
         height: h,
-        child: Semantics(
+        child: text,
+      ),
+      if (error != null && error!.isNotEmpty) errorLine(error!),
+    ],
+  );
+
+  Widget _text(BuildContext context, [FocusNode? node, VoidCallback? done, bool ring = false]) => Semantics(
           label: tr(name ?? label ?? '', context),
           child: TextField(
             controller: ctrl,
+            focusNode: node,
             obscureText: hide,
-            autofocus: focus,
+            autofocus: focus && node == null,
             onChanged: onChange,
-            onSubmitted: onSubmit,
+            onSubmitted: done == null ? onSubmit : (v) {
+              done();
+              onSubmit?.call(v);
+            },
             autofillHints: auto,
             keyboardType: type,
             inputFormatters: formats,
@@ -592,15 +643,11 @@ class Field extends StatelessWidget {
               contentPadding: EdgeInsets.symmetric(horizontal: r > 20 ? 22 : 16),
               prefixIcon: lead,
               suffixIcon: trail,
-              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(r), borderSide: error == null ? BorderSide(color: wash(.0), width: 0) : const BorderSide(color: errorText, width: 2)),
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(r), borderSide: ring ? const BorderSide(color: white, width: 3) : error == null ? BorderSide(color: wash(.0), width: 0) : const BorderSide(color: errorText, width: 2)),
               focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(r), borderSide: const BorderSide(color: white, width: 2)),
             ),
           ),
-        ),
-      ),
-      if (error != null && error!.isNotEmpty) errorLine(error!),
-    ],
-  );
+        );
 }
 
 Widget searchField(TextEditingController c, {double h = 60, String hint = 'Titles, people', bool focus = false}) => ValueListenableBuilder(
@@ -772,7 +819,7 @@ class _ShelfState extends State<Shelf> {
                     ),
                   ),
                   ?widget.extra,
-                  if (widget.arrows ?? f.desk) ...[
+                  if (!isTv && (widget.arrows ?? f.desk)) ...[
                     Round('back', tx('Scroll ${widget.title} left', '${tr(widget.title)}：向左滚动'), () => move(-1), look: Look.grey, s: 44),
                     const SizedBox(width: 8),
                     Round('next', tx('Scroll ${widget.title} right', '${tr(widget.title)}：向右滚动'), () => move(1), look: Look.grey, s: 44),

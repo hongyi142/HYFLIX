@@ -4,6 +4,7 @@ import '../api.dart';
 import '../data.dart';
 import '../load.dart';
 import '../shell.dart';
+import '../remote.dart';
 import '../state.dart';
 import '../ui.dart';
 import 'party.dart';
@@ -105,6 +106,9 @@ class _DeskHeroState extends State<_DeskHero> {
   String? cur;
   Timer? _t;
 
+  /// The TV remote is in the row of cards.
+  bool inRow = false;
+
   @override
   void dispose() {
     _t?.cancel();
@@ -160,11 +164,16 @@ class _DeskHeroState extends State<_DeskHero> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Padding(padding: const EdgeInsets.symmetric(horizontal: 48), child: h2(widget.fresh ? 'Popular Right Now' : 'Continue Watching', 20)),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  clipBehavior: Clip.none,
-                  padding: const EdgeInsets.fromLTRB(48, 14, 48, 8),
-                  child: Row(spacing: 16, children: [for (final x in widget.keys) _card(x, x == k)]),
+                Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  onFocusChange: (v) => setState(() => inRow = v),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    clipBehavior: Clip.none,
+                    padding: const EdgeInsets.fromLTRB(48, 14, 48, 8),
+                    child: Row(spacing: 16, children: [for (final x in widget.keys) _card(x, x == k)]),
+                  ),
                 ),
               ],
             ),
@@ -188,7 +197,7 @@ class _DeskHeroState extends State<_DeskHero> {
           children: [
             AnimatedContainer(
               duration: ms(context, 150),
-              foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(17), border: Border.all(width: 3, color: wash(on ? 1 : 0), strokeAlign: BorderSide.strokeAlignOutside)),
+              foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(17), border: Border.all(width: 3, color: wash(!on ? 0 : isTv && !inRow ? .3 : 1), strokeAlign: BorderSide.strokeAlignOutside)),
               child: frame(Stack(fit: StackFit.expand, children: [Art(k), if (w != null && w.p > 0) ...progressOver(w.p)]), 142, w: 252),
             ),
             const SizedBox(height: 10),

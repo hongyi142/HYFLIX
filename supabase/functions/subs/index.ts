@@ -88,7 +88,7 @@ export default {
       const w: Want = k[0] === "m" ? { lang } : { lang, season: num("season", 999), episode: num("episode", 9999) }, from = p.has("from") ? num("from", 2000) : 0;
 
       // Shares the table with the titles, which also clears out old answers.
-      const key = `subs3:${k}:${lang}:${w.season ?? 0}:${w.episode ?? 0}:${from}`;
+      const key = `subs4:${k}:${lang}:${w.season ?? 0}:${w.episode ?? 0}:${from}`;
       const { data: old } = await table().select("body, at").eq("key", key).maybeSingle();
       // New episodes get their subtitles later, so "none" is asked again sooner.
       if (old && Date.now() - Date.parse(old.at) < (old.body.text ? 29 : .25) * DAY) return Response.json(old.body);

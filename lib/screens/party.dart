@@ -17,7 +17,12 @@ String initial(String name) => String.fromCharCode(name.runes.first).toUpperCase
 const field = Color(0x9e4a4c58);
 
 String andList(List<String> l) => l.length < 2 ? l.map(tr).join() : '${l.sublist(0, l.length - 1).map(tr).join(tx(', ', '、'))}${tx(' and ', '和')}${l.last}';
-String epLine(String k, int ep) => ep == 0 ? titleOf(k).caption : facts([epLong(k, ep), episodesOf(k).elementAtOrNull(ep - 1)?.name ?? '']);
+String epLine(String k, int ep) {
+  if (ep == 0) return titleOf(k).caption;
+  final name = episodesOf(k).elementAtOrNull(ep - 1)?.name ?? '';
+  // Many episodes are only named after their number.
+  return facts([epLong(k, ep), if (!RegExp(r'^(episode\s*\d+|第\s*\d+\s*集)$', caseSensitive: false).hasMatch(name.trim())) name]);
+}
 
 /// Everyone else in the party.
 List<String> get here => app.party?.people ?? const [];
@@ -305,6 +310,13 @@ class _PartyPageState extends State<PartyPage> {
     Navigator.pop(context);
   }
 
+  /// Off to someone else's party. This one closes, so it's only offered while nobody has come.
+  void joinOther() {
+    _left = true;
+    app.leaveParty();
+    goTo(context, Section.party);
+  }
+
   Widget _faces(List<(String, Color)> l, double gap) => Wrap(
     spacing: gap,
     runSpacing: 12,
@@ -384,7 +396,7 @@ class _PartyPageState extends State<PartyPage> {
                       liveRegion: true,
                       child: T(here.isEmpty ? 'Just you so far. Friends appear here as they join.' : tx('${andList(here)} ${here.length > 1 ? 'are' : 'is'} here', '${andList(here)}已加入'), z: 16, c: const Color(0xffe3e4e9)),
                     ),
-                    row([white('Start watching', start, 'play'), grey('Cancel', leave)]),
+                    row([white('Start watching', start, 'play'), if (here.isEmpty) grey('Join a friend’s party', joinOther), grey('Cancel', leave)]),
                     const SizedBox(height: 16),
                     const T('Friends can still join after you start.', c: Color(0xffc9cad1)),
                   ],

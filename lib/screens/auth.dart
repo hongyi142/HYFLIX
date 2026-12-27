@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' show AuthException;
 import '../account.dart';
 import '../api.dart';
 import '../data.dart';
+import '../remote.dart';
 import '../state.dart';
 import '../ui.dart';
 import 'party.dart' show Backdrop, topLogo, para, field;
@@ -208,11 +209,12 @@ class _AuthState extends State<Auth> {
                     if (!up) Align(alignment: Alignment.centerRight, child: Btn('Forgot password?', look: Look.bare, h: p ? 44 : 36, px: 2, fs: 13, onTap: () => to(_A.forgot))),
                     SizedBox(height: up ? 20 : 8),
                     _wide(busy ? (up ? 'Creating your account…' : 'Signing in…') : up ? 'Create account' : 'Sign in', send),
-                    Padding(
+                    // Google's page needs a browser, which TVs don't have.
+                    if (!isTv) Padding(
                       padding: EdgeInsets.symmetric(vertical: 14),
                       child: Row(spacing: 14, children: [Expanded(child: rule), const T('or', z: 13, c: Color(0xffd5d6db)), Expanded(child: rule)]),
                     ),
-                    Tap(
+                    if (!isTv) Tap(
                       r: 26,
                       label: 'Continue with Google',
                       onTap: google,

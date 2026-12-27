@@ -9,6 +9,8 @@ export type Want = { lang: Tongue; season?: number; episode?: number };
 const SIMPLE = /chs|简|hans|zh-?cn|(^|[^a-z])(sc|gb)([^a-z]|$)/i, OLD = /cht|繁|hant|big5|zh-?(tw|hk)|(^|[^a-z])tc([^a-z]|$)/i;
 const ENGLISH = /(^|[^a-z])en(g|glish)?([^a-z]|$)/i, OTHER = /(^|[^a-z])(chi|zho?|fre|fra|ger|deu|spa|ita|por|rus|ara|jpn|kor|dut|pol|tur)([^a-z]|$)/i;
 
+const JAPANESE = /(^|[^a-z])(ja|jpn?|japanese)([^a-z]|$)|日文|日语|日語|日本/i;
+
 /** Lower is better. */
 function marks(name: string, lang: Tongue) {
   const odd = /forced|commentary|pinyin/i.test(name) ? 4 : 0;
@@ -64,7 +66,8 @@ export function fileIn(names: string[], w: Want, exact: boolean): string | null 
     // Unnumbered files are only safe when the archive holds nothing else.
     l = hits.length ? hits : exact ? l.filter((n) => isEpisode(n, w) === null) : [];
   }
-  return l.sort((a, b) => marks(a, w.lang) - marks(b, w.lang))[0] ?? null;
+  const score = (n: string) => marks(n, w.lang) + (JAPANESE.test(n.split("/").pop()!) ? 3 : 0);
+  return l.sort((a, b) => score(a) - score(b))[0] ?? null;
 }
 
 /** The text and its kind, or null when it isn't a subtitle in this language. */
@@ -79,8 +82,12 @@ export function textOf(bytes: Uint8Array, name: string, lang: Tongue): { text: s
       text = new TextDecoder(lang === "en" ? "windows-1252" : OLD.test(name) ? "big5" : "gb18030").decode(bytes);
     }
   }
-  const styled = /^\[Events\]/im.test(text), han = (text.match(/\p{Script=Han}/gu) ?? []).length;
+  const styled = /^\[Events\]/im.test(text);
+  // Only what is said: styles and their names are always in Latin letters.
+  const said = styled ? (text.match(/^Dialogue:.*$/gim) ?? []).map((l) => l.split(",").slice(9).join(",").replace(/\{[^}]*\}/g, "")).join("\n") : text.replace(/<[^>]*>/g, "");
+  const count = (r: RegExp) => (said.match(r) ?? []).length, han = count(/\p{Script=Han}/gu), latin = count(/\p{Script=Latin}/gu);
   if (!styled && (text.match(/-->/g) ?? []).length < 5) return null;
-  if (lang === "zh" ? han < 50 : han > text.length / 10) return null;
+  // Japanese has Han too, but far more kana. Chinese shown together with Japanese has more Han.
+  if (lang === "zh" ? han < 50 || count(/[ぁ-ゖァ-ヺ]/g) > han : (count(/\p{L}/gu) - latin) * 4 > latin) return null;
   return { text, ext: styled ? "ass" : text.trimStart().startsWith("WEBVTT") ? "vtt" : "srt" };
 }

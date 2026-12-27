@@ -4,6 +4,14 @@ import 'package:hyflix/engine.dart';
 import 'package:hyflix/sound.dart';
 
 void main() {
+  test('says which language a subtitle is in', () {
+    String of(String title, [String lang = '']) => writtenIn(Track('1', lang: lang, title: title));
+    expect([of('', 'eng'), of('日本語', 'eng'), of('Japanese (Eng)', 'jpn'), of('Full', 'ja'), of('')], ['en', 'ja', 'ja', 'ja', '']);
+    expect([of('简体'), of('CHT'), of('中英双语'), of('[ENG]'), of('Chinese', 'und')], ['zh', 'zh', 'zh', 'en', 'zh']);
+    // A file next to the video.
+    expect([of('The Italian Job.srt'), of('The Italian Job.en.srt'), of('Show.S01E01.chs.ass'), of('Russian Doll.srt', 'en')], ['', 'en', 'zh', 'en']);
+  });
+
   const ru = Track('1', lang: 'rus', main: true), ko = Track('2', lang: 'kor'), en = Track('3', title: 'English 5.1'), talk = Track('4', lang: 'kor', title: 'Commentary');
   test('tells languages apart by code, then by title', () {
     expect([ru, ko, en, const Track('5', lang: 'chi', title: '粤语'), const Track('6', lang: 'zh-CN'), const Track('7', lang: 'und')].map(tongueOf), ['ru', 'ko', 'en', 'yue', 'zh', '']);

@@ -9,6 +9,7 @@ import '../account.dart';
 import '../shell.dart';
 import '../api.dart';
 import '../fetch.dart';
+import '../remote.dart';
 import '../source.dart';
 import '../state.dart';
 import '../torrent.dart';
@@ -142,7 +143,7 @@ class _SettingsState extends State<Settings> {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      SizedBox(
+                      Lane(child: SizedBox(
                         width: 230,
                         child: Padding(
                           padding: const EdgeInsets.only(top: 140),
@@ -164,7 +165,7 @@ class _SettingsState extends State<Settings> {
                             ],
                           ),
                         ),
-                      ),
+                      )),
                       const SizedBox(width: 46),
                       Expanded(
                         child: SingleChildScrollView(
@@ -352,7 +353,6 @@ class _SettingsState extends State<Settings> {
             ? _form(f, 'Change your password', [_in('Current password', a, hide: true, auto: const [AutofillHints.password], focus: true), _in('New password', b, hide: true, auto: const [AutofillHints.newPassword])])
             : _row(f, 'Password', null, Btn('Change', h: 44, label: 'Change password', onTap: () => open('pass'))),
       ]),
-      if (f.desk) _group([_row(f, 'Watch party', 'Got a code from a friend? Join them here.', Btn('Enter code', h: 44, onTap: () => goTo(context, Section.party)))]),
       if (kIsWeb) _group([_row(f, 'HYFLIX app', 'For downloads and offline viewing.', Btn('Get the app', h: 44, onTap: () => launchUrl(Uri.base.resolve('/download/'), webOnlyWindowName: '_self')))]),
       Padding(padding: const EdgeInsets.only(top: 20), child: Align(alignment: Alignment.centerLeft, child: Btn('Sign out', onTap: account.signOut))),
       _group([
