@@ -44,6 +44,9 @@ class Note {
   }
 }
 
+/// The app opens MKV by itself.
+Future<String?> repack(String src) async => null;
+
 Future<void> setMpv(Player p, String k, String v) => (p.platform as NativePlayer).setProperty(k, v);
 Future<String> getMpv(Player p, String k) => (p.platform as NativePlayer).getProperty(k);
 Future<void> tellMpv(Player p, List<String> x) => (p.platform as NativePlayer).command(x);

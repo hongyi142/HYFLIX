@@ -1419,7 +1419,7 @@ class _PlayerState extends State<Player> {
                   const SizedBox(height: 14),
                   T('This ${ep == 0 ? 'movie' : 'episode'} won’t play right now', z: small ? 24 : 32, w: 700, ls: -.025, h: 1.15, a: TextAlign.center),
                   const SizedBox(height: 12),
-                  T(trouble.isNotEmpty ? tr(trouble) : tx('Check that the file or link still works, and that you’re online. Your place at ${clock(t)} is kept.', '请检查文件或链接是否有效，以及网络是否正常。你的进度 ${clock(t)} 已保留。'), z: 16, c: const Color(0xffd9dae0), h: 1.5, a: TextAlign.center),
+                  T(trouble.isNotEmpty ? tr(trouble) : engine?.needsApp ?? false ? tr('This browser can’t play this kind of video. The HYFLIX app can.') : tx('Check that the file or link still works, and that you’re online. Your place at ${clock(t)} is kept.', '请检查文件或链接是否有效，以及网络是否正常。你的进度 ${clock(t)} 已保留。'), z: 16, c: const Color(0xffd9dae0), h: 1.5, a: TextAlign.center),
                   const SizedBox(height: 24),
                   Wrap(spacing: 12, runSpacing: 12, alignment: WrapAlignment.center, children: [Btn('Try again', look: Look.white, px: 28, onTap: retry), Btn('Choose another video', onTap: () => retry(true))]),
                 ],

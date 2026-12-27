@@ -27,6 +27,9 @@ abstract class Engine extends ChangeNotifier {
   int height = 0;
   bool playing = true, buffering = true, ended = false, failed = false;
 
+  /// It failed because this browser can't play what is inside, not because of the link.
+  bool needsApp = false;
+
   /// What the first and second subtitle say now.
   List<String> lines = const ['', ''];
   List<Track> subs = const [], audios = const [], pictures = const [];
@@ -265,6 +268,40 @@ class _Web extends _Mpv {
       _set(() => pictures = [Track('1', height: height)]);
     }));
     _on.add(_p.stream.position.listen((_) => _say()));
+    // A repackaged video can also stop halfway, when its pieces no longer arrive.
+    _on.add(_p.stream.error.listen((e) => _repacked && dur > 0 && !_waits(e) ? super._fail() : null));
+  }
+
+  String _src = '';
+  bool _repacking = false, _repacked = false;
+  Timer? _limit;
+
+  /// iPhones and iPads don't open MKV, so one is tried again as MP4 pieces before giving up.
+  @override
+  void _fail() {
+    if (_repacking || _gone) return;
+    if (_repacked) return super._fail();
+    _repacking = true;
+    () async {
+      String? to;
+      try {
+        to = await repack(_src).timeout(const Duration(seconds: 60));
+      } catch (_) {} // The link itself doesn't work.
+      if (_gone) return;
+      _repacking = false;
+      _repacked = true;
+      needsApp = to == '';
+      if (to == null || to.isEmpty) return super._fail();
+      _limit = Timer(const Duration(seconds: 60), () => dur == 0 ? super._fail() : null);
+      _set(() => buffering = true);
+      await _p.open(Media(to));
+    }().ignore();
+  }
+
+  @override
+  void dispose() {
+    _limit?.cancel();
+    super.dispose();
   }
 
   double _from = 0, _delay = 0;
@@ -280,6 +317,7 @@ class _Web extends _Mpv {
   @override
   void open(String src, double from, {bool slow = false}) {
     _from = from.clamp(0, 99);
+    _src = src;
     super.open(src, from, slow: slow);
   }
 

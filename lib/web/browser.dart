@@ -2,6 +2,7 @@
 library;
 
 import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 import 'package:media_kit/media_kit.dart';
 import 'package:web/web.dart';
 
@@ -37,6 +38,13 @@ class Note {
   }
 
   void delete() => window.localStorage.removeItem(_name);
+}
+
+/// An address for an MKV this browser couldn't open, see web/mkv.js. Empty when it can't play what is
+/// inside either, null when the video isn't an MKV.
+Future<String?> repack(String src) async {
+  final m = await importModule('${document.baseURI}mkv.js'.toJS).toDart;
+  return (await m.callMethod<JSPromise<JSString?>>('repack'.toJS, src.toJS).toDart)?.toDart;
 }
 
 Future<void> setMpv(Player p, String k, String v) async {}

@@ -163,6 +163,7 @@ const words = {
   'Inside HYFLIX': 'HYFLIX 内部',
   'Save here': '保存到这里', 'Download folder changed': '下载文件夹已更改', 'New downloads go there. The ones you have stay where they are.': '新的下载会保存到那里，已有的下载保持不变。',
   'HYFLIX can’t save there. Choose another folder.': 'HYFLIX 无法保存到那里，请选择其他文件夹。', 'The folder is missing. Connect its drive, then open HYFLIX again.': '找不到文件夹。请连接对应的硬盘，然后重新打开 HYFLIX。',
+  'This browser can’t play this kind of video. The HYFLIX app can.': '此浏览器无法播放这种视频，HYFLIX 应用可以播放。',
   'HYFLIX app': 'HYFLIX 应用', 'For downloads and offline viewing.': '用于下载和离线观看。', 'Get the app': '获取应用',
   'Play a file on this device or a direct link.': '播放此设备上的文件或直链。', 'In a browser, links have to start with https://': '在浏览器中，链接必须以 https:// 开头。',
   'Direct torrents only work in the HYFLIX app. Choose TorBox to play torrents here.': '直连种子只能在 HYFLIX 应用中使用。在浏览器中请使用 TorBox 播放种子。',
