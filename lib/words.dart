@@ -92,7 +92,7 @@ const words = {
   'Enter a name.': '请输入名字。', 'Name saved': '名字已保存', 'Enter your password to change your email.': '更改邮箱需要输入密码。', 'Open the links we sent to both addresses to finish': '请打开发送到新旧两个邮箱的链接来完成更改', 'Enter your current password.': '请输入当前密码。', 'Use at least 8 characters for the new one.': '新密码至少需要 8 个字符。', 'Password changed': '密码已更改',
   'Paste your TorBox key.': '请粘贴你的 TorBox 密钥。', 'TorBox connected': 'TorBox 已连接', 
   'Change photo': '更换头像', 'Change your name': '更改名字', 'Name': '名称', 'Change name': '更改名字', 'Change your email': '更改邮箱', 'New email': '新邮箱', 'Your password': '你的密码', 'Change email': '更改邮箱', 'Change your password': '更改密码', 'Current password': '当前密码', 'New password': '新密码', 'Change password': '更改密码',
-  'Got a code from a friend? Join them here.': '有朋友发来的邀请码？在这里加入。', 'Enter code': '输入邀请码', 'Sign out': '退出登录', 'Titles and pictures come from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.': '影片信息和图片来自 TMDB。本产品使用 TMDB API，但未获得 TMDB 的认可或认证。',
+  'Join a friend’s party': '加入朋友的房间', 'Sign out': '退出登录', 'Titles and pictures come from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.': '影片信息和图片来自 TMDB。本产品使用 TMDB API，但未获得 TMDB 的认可或认证。',
   'Video quality': '视频画质', 'Auto picks the best your connection can hold.': '自动选择当前网络能承受的最佳画质。', 'Used when a show has both.': '两种音轨都有时使用。', 'Play the next episode': '自动播放下一集', 'Starts by itself when an episode ends.': '一集结束后自动开始下一集。', 'Skip intros': '跳过片头', 'Jumps past them without asking.': '无需询问，直接跳过。',
   'Changes menus and show titles. Subtitles and audio have their own settings.': '更改菜单和片名的语言。字幕和音频有单独的设置。', 'Subtitle preview': '字幕预览', 'Size': '大小', 'Colour': '颜色', 'White': '白色', 'Yellow': '黄色', 'Dark background': '深色背景', 'Easier to read over bright scenes.': '在明亮画面上更容易看清。',
   'Starts every show with a black box over subtitles in the video. The player remembers your changes for each show.': '每部剧开始时都用黑色遮盖框盖住画面内嵌的字幕。播放器会分别记住每部剧的调整。',
@@ -167,5 +167,5 @@ const words = {
   'Direct torrents only work in the HYFLIX app. Choose TorBox to play torrents here.': '直连种子只能在 HYFLIX 应用中使用。在浏览器中请使用 TorBox 播放种子。',
   'Torrent files only work in the HYFLIX app. Paste a magnet link instead.': '种子文件只能在 HYFLIX 应用中使用。请改用磁力链接。',
   'Movies and shows you save or watch will appear here.': '你收藏或观看的影视会显示在这里。',
-  'From the internet': '来自网络', 'Looking online': '正在网上查找', 'None found online': '网上没有找到', 'Can’t look online right now': '暂时无法上网查找',
+  'In this video': '视频自带', 'From the internet': '来自网络', 'Looking online': '正在网上查找', 'None found online': '网上没有找到', 'Can’t look online right now': '暂时无法上网查找',
 };

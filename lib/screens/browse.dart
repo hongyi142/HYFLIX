@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart' hide Title;
 import '../data.dart';
 import '../load.dart';
+import '../remote.dart';
 import '../state.dart';
 import '../ui.dart';
 import 'home.dart';
@@ -250,11 +251,20 @@ class _FeaturedState extends State<_Featured> {
                 padEnds: false,
                 clipBehavior: Clip.none,
                 onPageChanged: (i) => setState(() => page = i),
-                children: [for (final t in widget.items) Padding(padding: EdgeInsets.only(right: gap), child: _card(f, t))],
+                children: [
+                  for (final (i, t) in widget.items.indexed)
+                    Focus(
+                      canRequestFocus: false,
+                      skipTraversal: true,
+                      // Pages don't come into view by themselves for a TV remote.
+                      onFocusChange: (v) => v && isTv ? c!.animateToPage(i, duration: ms(context, 350), curve: settle) : null,
+                      child: Padding(padding: EdgeInsets.only(right: gap), child: _card(f, t)),
+                    ),
+                ],
               ),
             ),
-            if (f.desk && page > 0) Positioned(left: 68, child: Round('back', 'Previous', () => move(-1), s: 52)),
-            if (f.desk && page < widget.items.length - 1) Positioned(right: 68, child: Round('next', 'Next', () => move(1), s: 52)),
+            if (f.desk && !isTv && page > 0) Positioned(left: 68, child: Round('back', 'Previous', () => move(-1), s: 52)),
+            if (f.desk && !isTv && page < widget.items.length - 1) Positioned(right: 68, child: Round('next', 'Next', () => move(1), s: 52)),
           ],
         ),
       ),

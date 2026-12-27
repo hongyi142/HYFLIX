@@ -571,6 +571,8 @@ void main() {
     await t.pump(const Duration(milliseconds: 400));
     await t.tap(find.bySemanticsLabel('Cover built-in subtitles').last);
     await t.pump();
+    await t.ensureVisible(find.text('Move or resize the box'));
+    await t.pumpAndSettle();
     await t.tap(find.text('Move or resize the box'));
     await t.pump(const Duration(milliseconds: 400));
     final b = app.coverFor('t90761'), y = b.y;
@@ -760,6 +762,9 @@ void main() {
     expect(subFor(all, isEnglish)!.id, '2');
     expect(subFor(all, isChinese)!.id, '4');
     expect(subFor(const [Track('1', lang: 'jpn')], isEnglish), null);
+    // One that doesn't say, and Japanese filed as English.
+    expect(subFor(const [Track('1')], isEnglish), null);
+    expect(subFor(const [Track('1', lang: 'eng', title: 'Japanese'), Track('2', lang: 'eng', title: 'Full')], isEnglish)!.id, '2');
     expect(marksIn([{'title': 'Start', 'time': 0}, {'title': 'Opening', 'time': 60}, {'title': 'Part 1', 'time': 150}, {'title': 'Credits', 'time': 1300}], 1400), ((60.0, 150.0), 1300.0));
   });
 

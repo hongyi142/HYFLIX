@@ -38,4 +38,12 @@ test("reads old Chinese encodings and refuses what isn't a subtitle", () => {
   const file = new Uint8Array(Array.from({ length: 30 }, () => [...time, ...line]).flat());
   same(textOf(file, "a.srt", "zh")?.text.includes("你好"), true);
   same(textOf(new TextEncoder().encode("<html>"), "a.txt", "en"), null);
+  // Japanese is neither, however it was filed.
+  const srt = (line: string) => new TextEncoder().encode(Array.from({ length: 20 }, (_, i) => `${i + 1}\n00:00:0${i % 10},000 --> 00:00:09,000\n${line}\n`).join("\n"));
+  const ass = (line: string) => new TextEncoder().encode(`[V4+ Styles]\n${"Style: Default,Arial Unicode\n".repeat(20)}[Events]\n${`Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{\\an8}${line}\n`.repeat(20)}`);
+  for (const f of [srt, ass]) {
+    same([textOf(f("私はあなたを待っていました"), "a.srt", "zh"), textOf(f("私はあなたを待っていました"), "a.srt", "en")], [null, null]);
+    same([!!textOf(f("我一直在等你回来"), "a", "zh"), !!textOf(f("I was waiting for you"), "a", "en"), !!textOf(f("我一直在等你回来吃饭\\N待っていました"), "a", "zh")], [true, true, true]);
+  }
+  same(fileIn(["a.ja.srt", "a.srt"], { lang: "zh" }, true), "a.srt");
 });

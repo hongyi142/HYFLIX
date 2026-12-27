@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'api.dart';
 import 'data.dart';
+import 'remote.dart';
 import 'state.dart';
 import 'torrent.dart';
 import 'ui.dart' show isDesktopOs;
@@ -115,7 +116,7 @@ Future<File?> savedSubs(Directory dir, String lang) async {
 Future<String> Function(Download d, Directory dir, void Function() moved, Stop stop) fetch = _fetch;
 
 Future<String> _fetch(Download d, Directory dir, void Function() moved, Stop stop) async {
-  if (!isDesktopOs && app.wifiOnly && !await _onWifi()) throw const Trouble('Connect to Wi-Fi, then try again.');
+  if (!isDesktopOs && !isTv && app.wifiOnly && !await _onWifi()) throw const Trouble('Connect to Wi-Fi, then try again.');
   await dir.create(recursive: true);
   if (!isTorrent(d.src)) return fetchLink(Uri.parse(d.src), dir, d, moved, stop);
   if (app.torrents == 'Off') throw const Trouble(torrentsOff);

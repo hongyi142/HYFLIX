@@ -6,6 +6,7 @@ import 'screens/library.dart';
 import 'screens/party.dart';
 import 'screens/search.dart';
 import 'screens/settings.dart';
+import 'remote.dart';
 import 'state.dart';
 import 'ui.dart';
 
@@ -125,14 +126,14 @@ class _PageState extends State<_Page> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) => IgnorePointer(
     ignoring: !widget.on,
-    child: AnimatedBuilder(
+    child: ExcludeFocus(excluding: !widget.on, child: AnimatedBuilder(
       animation: move,
       builder: (_, child) => Offstage(
         offstage: !widget.on && o == 0,
         child: Opacity(opacity: o, child: Transform.translate(offset: Offset(x, 0), child: child)),
       ),
       child: RepaintBoundary(child: widget.child),
-    ),
+    )),
   );
 }
 
@@ -224,7 +225,7 @@ class TopNav extends StatelessWidget {
       final on = section ?? app.section;
       return Align(
         alignment: Alignment.topCenter,
-        child: SizedBox(
+        child: Low(child: SizedBox(
           height: 92,
           width: double.infinity,
           child: Stack(
@@ -256,6 +257,7 @@ class TopNav extends StatelessWidget {
                 child: Row(
                   spacing: 10,
                   children: [
+                    Round('people', 'Watch together', () => goTo(context, Section.party), look: on == Section.party ? Look.white : Look.glass),
                     Round('search', 'Search', () => goTo(context, Section.search), look: on == Section.search ? Look.white : Look.glass),
                     const Me(),
                   ],
@@ -263,7 +265,7 @@ class TopNav extends StatelessWidget {
               ),
             ],
           ),
-        ),
+        )),
       );
     },
   );

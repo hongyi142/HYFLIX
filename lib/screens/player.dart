@@ -12,6 +12,7 @@ import '../load.dart';
 import '../room.dart';
 import '../sound.dart';
 import '../source.dart';
+import '../remote.dart';
 import '../state.dart';
 import '../torrent.dart';
 import '../ui.dart';
@@ -103,7 +104,8 @@ class _PlayerState extends State<Player> {
   _Head head = _Head.normal;
   Timer? _clock, _hide, _note, _drag;
   double _watched = 0;
-  final keys = FocusNode(), msg = TextEditingController();
+  late final FocusNode keys = isTv ? Hold(() => off) : FocusNode();
+  final msg = TextEditingController();
 
   /// Looking up a torrent: how to stop, what was found, and what went wrong or is still a question.
   Stop? _stop;
@@ -281,11 +283,21 @@ class _PlayerState extends State<Player> {
 
   final _net = <String, _Net>{};
 
+  /// Those in the video. The ones from the internet have names of their own, so one language never stands in for the other.
+  List<Track> get _own => [for (final x in engine?.subs ?? const <Track>[]) if (!x.title.startsWith('HYFLIX ')) x];
+
+  /// The one chosen by hand from the video. It stays for the next episodes that have it too.
+  Track? _hand;
+  Track? get _handIn {
+    final p = _hand;
+    if (p == null) return null;
+    final same = _own.where((x) => x.lang == p.lang && x.title == p.title), id = writtenIn(p);
+    return same.where((x) => x.id == p.id).firstOrNull ?? same.firstOrNull ?? (id.isEmpty ? null : _own.where((x) => writtenIn(x) == id).firstOrNull);
+  }
+
   Track? _subIn(String lang) {
     final all = engine?.subs ?? const <Track>[], mine = _net[lang]?.title ?? '';
-    // Those from the internet have names of their own, so one language never stands in for the other.
-    final own = [for (final x in all) if (!x.title.startsWith('HYFLIX ')) x];
-    return subFor(own, lang == 'en' ? isEnglish : isChinese) ?? (mine.isEmpty ? null : all.where((x) => x.title == mine).firstOrNull);
+    return subFor(_own, lang == 'en' ? isEnglish : isChinese) ?? (mine.isEmpty ? null : all.where((x) => x.title == mine).firstOrNull);
   }
 
   Future<void> _online(String lang) async {
@@ -336,7 +348,7 @@ class _PlayerState extends State<Player> {
   /// What the menu says under a language.
   String? _subNote(String lang) {
     final x = _net[lang], on = _subIn(lang);
-    if (on != null && !on.title.startsWith('HYFLIX ')) return null;
+    if (on != null && !on.title.startsWith('HYFLIX ')) return 'In this video';
     if (x == null) return engine == null || engine!.pictures.isEmpty ? null : 'From the internet';
     if (x.looking) return 'Looking online';
     if (on != null) return 'From the internet';
@@ -389,11 +401,11 @@ class _PlayerState extends State<Player> {
     on('volume', mute ? 0.0 : vol, () => e.volume(mute ? 0 : vol));
     on('delay', offset, () => e.delaySubs(offset));
     if (e.pictures.isEmpty) return;
-    final en = _subIn('en'), cn = _subIn('zh');
+    final en = _subIn('en'), cn = _subIn('zh'), hand = _handIn;
     for (final (lang, has, wants) in [('en', en, const ['English', 'Both']), ('zh', cn, const ['简体中文', 'Both'])]) {
-      if (has == null && wants.contains(app.sub) && !_net.containsKey(lang)) _online(lang).ignore();
+      if (hand == null && has == null && wants.contains(app.sub) && !_net.containsKey(lang)) _online(lang).ignore();
     }
-    final picks = switch (app.sub) { 'English' => [?en], '简体中文' => [?cn], 'Both' => {?en, ?cn}.toList(), _ => <Track>[] };
+    final picks = hand != null ? [hand] : switch (app.sub) { 'English' => [?en], '简体中文' => [?cn], 'Both' => {?en, ?cn}.toList(), _ => <Track>[] };
     on('subs', [for (final x in picks) x.id].join(','), () => e.pickSubs(picks.firstOrNull, picks.elementAtOrNull(1)));
     if (e.audios.length > 1) on('audio', _heard?.id, () => e.pickAudio(_heard));
     final want = const {'4K': 2160, '1080p': 1080, '720p': 720}[app.quality];
@@ -459,7 +471,7 @@ class _PlayerState extends State<Player> {
   /// Phones play sideways, and upright when there is a chat to read.
   void _turn() {
     _wasParty = inParty;
-    if (!mounted || isDesktopOs || MediaQuery.sizeOf(context).shortestSide >= 600) return;
+    if (!mounted || isDesktopOs || isTv || MediaQuery.sizeOf(context).shortestSide >= 600) return;
     SystemChrome.setPreferredOrientations(inParty ? const [DeviceOrientation.portraitUp] : const [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
   }
 
@@ -526,8 +538,14 @@ class _PlayerState extends State<Player> {
     if (!show) setState(() => show = true);
     if (MediaQuery.accessibleNavigationOf(context)) return;
     _hide = Timer(const Duration(seconds: 3), () {
-      if (mounted && playing && menu == _Menu.none && !off) setState(() => show = false);
+      if (mounted && playing && menu == _Menu.none && !off) hide();
     });
+  }
+
+  void hide() {
+    setState(() => show = false);
+    // The buttons are gone, so the remote is back to moving through the video.
+    if (isTv) keys.requestFocus();
   }
 
   void act(VoidCallback f) {
@@ -651,10 +669,64 @@ class _PlayerState extends State<Player> {
     if (_paused) engine?.play();
   });
 
+  /// What Back does on a TV before it leaves: puts away whatever is on top.
+  bool get _backs => isTv && !off && (menu != _Menu.none || adjust || nextUp || show && playing);
+  void _back() {
+    if (menu != _Menu.none) return act(() => menu = _Menu.none);
+    if (adjust) return endAdjust();
+    if (nextUp) return act(() => next = false);
+    hide();
+  }
+
+  /// While a video plays, left and right move through it, OK pauses, and up or down goes to the buttons.
+  KeyEventResult? _remote(LogicalKeyboardKey k, bool press) {
+    if (k == LogicalKeyboardKey.escape) {
+      if (press) Navigator.maybePop(context);
+      return KeyEventResult.handled;
+    }
+    if (k == LogicalKeyboardKey.mediaPlayPause || k == LogicalKeyboardKey.mediaPlay && !playing || k == LogicalKeyboardKey.mediaPause && playing) {
+      if (press) toggle();
+      return KeyEventResult.handled;
+    }
+    if (k == LogicalKeyboardKey.mediaRewind || k == LogicalKeyboardKey.mediaFastForward) {
+      seek(t + (k == LogicalKeyboardKey.mediaRewind ? -10 : 10));
+      return KeyEventResult.handled;
+    }
+    if (k == LogicalKeyboardKey.mediaTrackNext && after != null && !off) {
+      if (press) go(after!.n);
+      return KeyEventResult.handled;
+    }
+    if (adjust) {
+      final wide = k == LogicalKeyboardKey.arrowRight ? 2.0 : k == LogicalKeyboardKey.arrowLeft ? -2.0 : 0.0;
+      if (wide != 0) moveBox(w: box.w + wide);
+      final tall = k == LogicalKeyboardKey.arrowUp ? 1.0 : k == LogicalKeyboardKey.arrowDown ? -1.0 : 0.0;
+      if (tall != 0) moveBox(y: box.y + tall);
+      if (isOk(k) && press) endAdjust();
+      return wide != 0 || tall != 0 || isOk(k) ? KeyEventResult.handled : null;
+    }
+    if (!keys.hasPrimaryFocus || off) {
+      poke();
+      return KeyEventResult.ignored;
+    }
+    if (k == LogicalKeyboardKey.arrowUp || k == LogicalKeyboardKey.arrowDown) {
+      poke();
+      WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? land(inside: keys.enclosingScope) : null);
+      return KeyEventResult.handled;
+    }
+    if (isOk(k)) {
+      if (press) intro ? seek(engine!.intro!.$2) : nextUp ? go(after!.n) : toggle();
+      return KeyEventResult.handled;
+    }
+    return null;
+  }
+
   KeyEventResult onKey(FocusNode n, KeyEvent e) {
     if (e is KeyUpEvent) return KeyEventResult.ignored;
-    if (FocusManager.instance.primaryFocus?.context?.widget is EditableText) return KeyEventResult.ignored;
+    if (typing()) return KeyEventResult.ignored;
     final k = e.logicalKey, press = e is KeyDownEvent;
+    if (isTv) {
+      if (_remote(k, press) case final done?) return done;
+    }
     if (adjust) {
       final (dx, dy) = switch (k) {
         LogicalKeyboardKey.arrowUp => (0.0, 1.0),
@@ -710,7 +782,10 @@ class _PlayerState extends State<Player> {
   Widget build(BuildContext context) {
     final s = MediaQuery.sizeOf(context), small = s.width < 700 || s.height < 560, upright = s.width < 1024 && s.height > s.width;
     final side = inParty && chat;
-    return Scaffold(
+    return PopScope(
+      canPop: !_backs,
+      onPopInvokedWithResult: (did, _) => did ? null : _back(),
+      child: Scaffold(
       backgroundColor: const Color(0xff000000),
       body: Focus(
         focusNode: keys,
@@ -737,7 +812,7 @@ class _PlayerState extends State<Player> {
                 ],
               ),
       ),
-    );
+    ));
   }
 
   Widget get _picture => engine?.view() ?? Art(widget.k, still: ep == 0 ? null : eps[at].still, big: true);
@@ -829,6 +904,7 @@ class _PlayerState extends State<Player> {
   Widget _jump(String i, double s, double z) => _icon(i, i == 'b10' ? 'Back 10 seconds' : 'Forward 10 seconds', () => seek(t + (i == 'b10' ? -10 : 10)), s: s, z: z, k: 1.7);
 
   Widget _play(double s, double z) => Tap(
+    main: true,
     r: s / 2,
     label: playing ? 'Pause' : 'Play',
     onTap: toggle,
@@ -851,7 +927,7 @@ class _PlayerState extends State<Player> {
 
   Widget _top(bool small) => Row(
     children: [
-      Round('back', tx('Back to ${title.name}', '返回《${title.name}》'), () => Navigator.maybePop(context), s: small ? 44 : 48),
+      Round('back', tx('Back to ${title.name}', '返回《${title.name}》'), () => isTv ? Navigator.pop(context) : Navigator.maybePop(context), s: small ? 44 : 48),
       SizedBox(width: small ? 12 : 16),
       Expanded(
         child: Column(
@@ -880,7 +956,7 @@ class _PlayerState extends State<Player> {
     return Row(
       children: [
         _time(clock(t), wide, z: z),
-        Expanded(child: _Scrubber(t / dur, (p) => seek(p * dur), label: 'Position', time: (p) => clock(p * dur), ahead: engine == null ? 0 : engine!.ahead / dur, preview: preview)),
+        Expanded(child: _Scrubber(t / dur, (p) => seek(p * dur), label: 'Position', time: (p) => clock(p * dur), ahead: engine == null ? 0 : engine!.ahead / dur, preview: preview, step: 10 / math.max(10, dur))),
         _time('-${clock(dur - t)}', wide + 8, a: TextAlign.right, z: z),
       ],
     );
@@ -899,8 +975,9 @@ class _PlayerState extends State<Player> {
             const SizedBox(width: 4),
             _jump('b10', 52, 30),
             _jump('f10', 52, 30),
-            if (w > 520) _icon(mute || vol == 0 ? 'mute' : 'vol', mute ? 'Unmute' : 'Mute', () => act(() => mute = !mute)),
-            if (w > 720)
+            // TVs have their own volume buttons.
+            if (w > 520 && !isTv) _icon(mute || vol == 0 ? 'mute' : 'vol', mute ? 'Unmute' : 'Mute', () => act(() => mute = !mute)),
+            if (w > 720 && !isTv)
               SizedBox(
                 width: 96,
                 child: _Line(mute ? 0 : vol / 100, (p) => act(() {
@@ -929,7 +1006,7 @@ class _PlayerState extends State<Player> {
 
   Widget _subtitles(bool small, bool up, double h, Rect cover, {bool low = false}) {
     final lines = [for (final l in engine!.lines) if (l.trim().isNotEmpty) l.trim()];
-    if (adjust || app.sub == 'Off' || lines.isEmpty) return const SizedBox();
+    if (adjust || app.sub == 'Off' && _handIn == null || lines.isEmpty) return const SizedBox();
     final z = (low ? 14 : small ? 19 : 28) * subSizes[app.subSize]! / zoom, inBox = box.on && !up;
     return AnimatedPositioned(
       duration: ms(context, 250),
@@ -1036,6 +1113,12 @@ class _PlayerState extends State<Player> {
     return homeTongues(titleOf(widget.k)).contains(id) ? 'Original' : null;
   }
 
+  /// The title of a subtitle, when it says more than its language.
+  String? _titleOf(Track x) {
+    final title = x.title.trim(), i = _own.indexOf(x);
+    return title.isEmpty || title == writtenName(x, i) || !zh && RegExp('[\u4e00-\u9fff]').hasMatch(title) ? null : title;
+  }
+
   Widget _subsMenu() => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
@@ -1050,12 +1133,21 @@ class _PlayerState extends State<Player> {
               children: [
                 _head2('Subtitles'),
                 for (final v in const ['Off', 'English', '简体中文', 'Both'])
-                  OptionRow(v, v == app.sub, () => app.update(() => app.sub = v), sub: switch (v) {
+                  OptionRow(v, v == app.sub && _handIn == null, () {
+                    _hand = null;
+                    app.update(() => app.sub = v);
+                  }, sub: switch (v) {
                     'English' => _subNote('en'),
                     '简体中文' => _subNote('zh'),
                     'Both' => 'English and 简体中文',
                     _ => null,
                   }),
+                if (_own.isNotEmpty) _head2('In this video', 14),
+                for (final (i, x) in _own.indexed)
+                  OptionRow(writtenName(x, i), x.id == _handIn?.id, () {
+                    setState(() => _hand = x);
+                    _sync();
+                  }, sub: _titleOf(x)),
               ],
             ),
           ),
@@ -1076,7 +1168,7 @@ class _PlayerState extends State<Player> {
       ),
       // Only for those from the internet, which can be made for another cut of the video.
       for (final (lang, name, wants) in const [('en', 'English', ['English', 'Both']), ('zh', '简体中文', ['简体中文', 'Both'])])
-        if (_net[lang] case final x? when wants.contains(app.sub) && !x.looking && (x.failed || x.title.isNotEmpty && x.next != null))
+        if (_net[lang] case final x? when _handIn == null && wants.contains(app.sub) && !x.looking && (x.failed || x.title.isNotEmpty && x.next != null))
           Padding(
             padding: const EdgeInsets.only(top: 10),
             child: SizedBox(
@@ -1191,7 +1283,7 @@ class _PlayerState extends State<Player> {
           child: SizedBox(
             width: math.min(396, w - 24),
             height: double.infinity,
-            child: Stack(fit: StackFit.expand, children: [inner, Positioned(right: 10, top: 10, child: _icon('x', 'Close', () => act(() => menu = _Menu.none), s: 44, z: 20, k: 2.2, fill: const Color(0xf246464e)))]),
+            child: Trap(child: Stack(fit: StackFit.expand, children: [inner, Positioned(right: 10, top: 10, child: _icon('x', 'Close', () => act(() => menu = _Menu.none), s: 44, z: 20, k: 2.2, fill: const Color(0xf246464e)))])),
           ),
         ),
       );
@@ -1203,7 +1295,7 @@ class _PlayerState extends State<Player> {
           padding: EdgeInsets.fromLTRB(40, 90, 40, list ? 40 : 158),
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: menu == _Menu.subs ? 500 : 440, maxHeight: 640),
-            child: inner,
+            child: Trap(child: inner),
           ),
         ),
       );
@@ -1499,11 +1591,14 @@ class _CopyBtnState extends State<_CopyBtn> {
 
 /// Position bar. Follows the finger exactly, and previews under the mouse.
 class _Scrubber extends StatefulWidget {
-  const _Scrubber(this.p, this.onSeek, {required this.label, required this.time, this.ahead = 0, this.preview = false});
+  const _Scrubber(this.p, this.onSeek, {required this.label, required this.time, this.ahead = 0, this.preview = false, this.step = .02});
   final double p, ahead;
   final ValueChanged<double> onSeek;
   final String label;
   final String Function(double) time;
+
+  /// How far one press on a TV remote goes.
+  final double step;
 
   /// Shows the time under the mouse.
   final bool preview;
@@ -1513,6 +1608,26 @@ class _Scrubber extends StatefulWidget {
 
 class _ScrubberState extends State<_Scrubber> {
   double? hover, drag;
+  final node = Reach();
+
+  @override
+  void initState() {
+    super.initState();
+    node.addListener(() => mounted ? setState(() {}) : null);
+  }
+
+  @override
+  void dispose() {
+    node.dispose();
+    super.dispose();
+  }
+
+  KeyEventResult _key(FocusNode _, KeyEvent e) {
+    final right = e.logicalKey == LogicalKeyboardKey.arrowRight;
+    if (e is KeyUpEvent || !right && e.logicalKey != LogicalKeyboardKey.arrowLeft) return KeyEventResult.ignored;
+    widget.onSeek((widget.p + (right ? widget.step : -widget.step)).clamp(0, 1));
+    return KeyEventResult.handled;
+  }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -1532,7 +1647,7 @@ class _ScrubberState extends State<_Scrubber> {
         decreasedValue: widget.time(math.max(0, p - .02)),
         onIncrease: () => widget.onSeek(math.min(1, p + .02)),
         onDecrease: () => widget.onSeek(math.max(0, p - .02)),
-        child: MouseRegion(
+        child: Focus(focusNode: node, canRequestFocus: isTv, skipTraversal: !isTv, onKeyEvent: _key, child: MouseRegion(
           cursor: SystemMouseCursors.click,
           onHover: (e) => setState(() => hover = of(e.localPosition.dx)),
           onExit: (_) => setState(() => hover = null),
@@ -1557,7 +1672,7 @@ class _ScrubberState extends State<_Scrubber> {
                       child: Stack(children: [Positioned.fill(child: ColoredBox(color: wash(.26))), SizedBox(width: w * widget.ahead.clamp(p, 1.0), height: 6, child: ColoredBox(color: wash(.3))), SizedBox(width: w * p, height: 6, child: const ColoredBox(color: red))]),
                     ),
                   ),
-                  Positioned(left: w * p - 8, child: Container(width: 16, height: 16, decoration: const BoxDecoration(color: white, shape: BoxShape.circle, boxShadow: [BoxShadow(color: Color(0x80000000), blurRadius: 5, offset: Offset(0, 1))]))),
+                  Positioned(left: w * p - 8, child: AnimatedScale(scale: node.hasPrimaryFocus ? 1.7 : 1, duration: ms(context, 150), child: Container(width: 16, height: 16, decoration: const BoxDecoration(color: white, shape: BoxShape.circle, boxShadow: [BoxShadow(color: Color(0x80000000), blurRadius: 5, offset: Offset(0, 1))])))),
                   if (widget.preview && peek != null)
                     Positioned(
                       left: (w * peek - 96).clamp(0, math.max(0, w - 192)),
@@ -1571,7 +1686,7 @@ class _ScrubberState extends State<_Scrubber> {
               ),
             ),
           ),
-        ),
+        )),
       );
     },
   );

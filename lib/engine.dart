@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart' hide Track;
 import 'package:media_kit_video/media_kit_video.dart';
 import 'cues.dart';
+import 'sound.dart';
 import 'ui.dart' show isDesktopOs;
 import 'web/device.dart' if (dart.library.js_interop) 'web/browser.dart';
 
@@ -53,17 +54,15 @@ abstract class Engine extends ChangeNotifier {
 /// Swapped out in tests.
 Engine Function() newEngine = kIsWeb ? _Web.new : _Mpv.new;
 
-bool _names(Track s, String codes, String words) => RegExp('^($codes)([-_]|\$)', caseSensitive: false).hasMatch(s.lang) || RegExp('$words|(^|[ ._\\-\\[(])($codes)([ ._\\-\\])]|\$)', caseSensitive: false).hasMatch(s.title);
-bool isEnglish(Track s) => _names(s, 'en|eng', 'english|英文|英语');
-bool isChinese(Track s) => _names(s, 'zh|chi|zho|chs|cht|cmn|yue|sc|tc', 'chinese|中文|中字|简|繁|国语|普通话');
+bool isEnglish(Track s) => writtenIn(s) == 'en';
+bool isChinese(Track s) => const ['zh', 'yue'].contains(writtenIn(s));
 
 /// The best subtitle for a language: full before forced, Simplified before Traditional.
-/// A lone track that names no language is taken for whichever was asked.
+/// One that names no language is never taken for it: it can be chosen by hand.
 Track? subFor(List<Track> all, bool Function(Track) speaks) {
   int marks(Track s) => (RegExp('forced|sign|song|comment|sdh', caseSensitive: false).hasMatch(s.title) ? 2 : 0) + (RegExp('繁|tradit|cht|hant|[-_]tw|[-_]hk', caseSensitive: false).hasMatch('${s.title} ${s.lang}') ? 1 : 0);
   final hits = all.where(speaks).toList()..sort((a, b) => marks(a) - marks(b));
-  if (hits.isNotEmpty) return hits.first;
-  return all.length == 1 && !isEnglish(all[0]) && !isChinese(all[0]) && ['', 'und'].contains(all[0].lang) ? all[0] : null;
+  return hits.firstOrNull;
 }
 
 /// Finds the opening and the credits by their chapter names.
