@@ -16,8 +16,8 @@ import '../torrent.dart';
 import '../ui.dart';
 import 'library.dart' show gb, usedMb;
 
-/// Browsers can't download or open torrents.
-const _sections = ['Account', 'Playback', if (!kIsWeb) 'Sources', 'Subtitles', 'Filters', if (!kIsWeb) 'Downloads', 'Language'];
+/// Browsers can't download.
+const _sections = ['Account', 'Playback', 'Sources', 'Subtitles', 'Filters', if (!kIsWeb) 'Downloads', 'Language'];
 const subSizes = {'Small': .8, 'Medium': 1.0, 'Large': 1.25};
 
 /// Seven sections. Everything edits in place. Phones start from the list.
@@ -122,11 +122,7 @@ class _SettingsState extends State<Settings> {
         });
         account.delete(a.text).then((_) => app.say('Your account is deleted'), onError: (e) => mounted ? fail(e is AuthException && e.code == 'invalid_credentials' ? 'That password isn’t right.' : whyNot(e)) : null);
       case 'key':
-        x.isEmpty ? fail('Paste your TorBox key.') : ask(TorBox(x, Stop()).check().then((_) => account.saveTorbox(x)), 'TorBox connected', () {
-          app.torboxKey = x;
-          // A browser has no other way to play torrents.
-          if (kIsWeb) app.torrents = 'TorBox';
-        });
+        x.isEmpty ? fail('Paste your TorBox key.') : ask(TorBox(x, Stop()).check().then((_) => account.saveTorbox(x)), 'TorBox connected', () => app.torboxKey = x);
     }
   }
 
@@ -208,7 +204,7 @@ class _SettingsState extends State<Settings> {
   );
 
   Widget _list(Fit f) {
-    final vals = {'Account': app.email, 'Playback': kIsWeb ? '' : app.quality, 'Sources': app.sourceOrder, 'Subtitles': app.sub, 'Filters': app.advancedFilters ? 'Advanced' : 'Modern', 'Downloads': app.dlQuality, 'Language': app.language};
+    final vals = {'Account': app.email, 'Playback': kIsWeb ? '' : app.quality, 'Sources': kIsWeb ? app.torrents : app.sourceOrder, 'Subtitles': app.sub, 'Filters': app.advancedFilters ? 'Advanced' : 'Modern', 'Downloads': app.dlQuality, 'Language': app.language};
     return _group([
       for (final n in _sections)
         Tap(
@@ -356,15 +352,6 @@ class _SettingsState extends State<Settings> {
         if (account.hasPassword) edit == 'pass'
             ? _form(f, 'Change your password', [_in('Current password', a, hide: true, auto: const [AutofillHints.password], focus: true), _in('New password', b, hide: true, auto: const [AutofillHints.newPassword])])
             : _row(f, 'Password', null, Btn('Change', h: 44, label: 'Change password', onTap: () => open('pass'))),
-      ]),
-      if (kIsWeb) _group([
-        edit == 'key'
-            ? _form(f, 'Add your TorBox key', [_in('Key', a, hide: true, focus: true)], busy ? 'Checking…' : 'Save')
-            : app.torboxKey.isEmpty
-            ? _row(f, 'Connect TorBox', 'Needs a key from your TorBox account.', Btn('Add key', look: Look.white, h: 44, onTap: () => open('key')))
-            : app.torrents == 'TorBox'
-            ? _row(f, 'TorBox connected', 'Your key is saved to your account.', Btn('Replace', h: 44, label: 'Replace TorBox key', onTap: () => open('key')))
-            : _row(f, 'TorBox is off', 'Your key is saved to your account.', Btn('Turn on', look: Look.white, h: 44, label: 'Turn on TorBox', onTap: () => app.update(() => app.torrents = 'TorBox'))),
       ]),
       if (kIsWeb) _group([_row(f, 'HYFLIX app', 'For downloads and offline viewing.', Btn('Get the app', h: 44, onTap: () => launchUrl(Uri.base.resolve('/download/'), webOnlyWindowName: '_self')))]),
       Padding(padding: const EdgeInsets.only(top: 20), child: Align(alignment: Alignment.centerLeft, child: Btn('Sign out', onTap: account.signOut))),
@@ -563,9 +550,10 @@ class _SettingsState extends State<Settings> {
       padding: const EdgeInsets.fromLTRB(4, 26, 4, 8),
       child: Row(children: [Expanded(child: T(title, z: 13, w: 600, c: mute, ls: .02)), if (status != null && status.isNotEmpty) T(status, z: 13, w: 500, c: mute, ls: .02)]),
     );
+    // The website doesn't look for videos by itself, so only TorBox is set here.
     return [
-      const T('Choose where videos come from. If the first one has nothing, the next one is tried.', z: 16, w: 400, c: mute, h: 1.5),
-      _group([
+      if (!kIsWeb) const T('Choose where videos come from. If the first one has nothing, the next one is tried.', z: 16, w: 400, c: mute, h: 1.5),
+      if (!kIsWeb) _group([
         _row(f, 'Default source', why, _seg(f, const ['Automatic', 'Torrents', 'Video sites'], app.sourceOrder, (v) {
           app.sourceOrder = v;
           app.found.clear();
@@ -576,16 +564,16 @@ class _SettingsState extends State<Settings> {
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _row(f, 'Stream torrents', 'Used for magnet links, torrent files and the torrent add-ons.', _seg(f, const ['Off', 'Direct', 'TorBox'], app.torrents, (v) {
+            _row(f, 'Stream torrents', kIsWeb ? 'Used for magnet links.' : 'Used for magnet links, torrent files and the torrent add-ons.', _seg(f, const ['Off', if (!kIsWeb) 'Direct', 'TorBox'], app.torrents, (v) {
               app.torrents = v;
               app.found.clear();
-            }, 300), stack: true),
+            }, kIsWeb ? 220 : 300), stack: true),
             if (app.torrents == 'Direct')
               Padding(
                 padding: EdgeInsets.fromLTRB(f.phone ? 16 : 22, 0, f.phone ? 16 : 22, 20),
                 child: const Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [Ic('warn', stroke: 2, color: Color(0xffffd9a0)), SizedBox(width: 9), Expanded(child: T('Direct shows your internet address to others sharing the same file. TorBox keeps it hidden from them.', c: Color(0xffffd9a0), h: 1.5))],
+                  children: [Ic('warn', stroke: 2, color: Color(0xffffd9a0)), SizedBox(width: 9), Expanded(child: T(kIsWeb ? 'Direct isn’t available in a browser. Choose TorBox to stream torrents here.' : 'Direct shows your internet address to others sharing the same file. TorBox keeps it hidden from them.', c: Color(0xffffd9a0), h: 1.5))],
                 ),
               ),
             if (app.torrents == 'TorBox')
@@ -597,6 +585,7 @@ class _SettingsState extends State<Settings> {
           ],
         ),
       ], 0),
+      if (!kIsWeb) ...[
       _group([
         _row(f, 'Preferred video site', 'Asked first.', Builder(builder: (c) => Btn(prefName, trail: 'chev', h: 44, dim: on.isEmpty, onTap: on.isEmpty ? null : () => pick(c)))),
       ]),
@@ -636,6 +625,7 @@ class _SettingsState extends State<Settings> {
             ),
           ),
       ], 0),
+      ],
     ];
   }
 }

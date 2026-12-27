@@ -119,7 +119,7 @@ void main() {
     const src = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567';
     expect(await TorBox('good', Stop()).link(src, 'm1', 0, null), 'https://cdn.test/3');
     await expectLater(TorBox('bad', Stop()).check(), says('TorBox didn’t accept your key.'));
-    await expectLater(TorBox('', Stop()).check(), says('Add your TorBox key in Settings.'));
+    await expectLater(TorBox('', Stop()).check(), says('Add your TorBox key in Settings, Sources.'));
   });
 
   test('a download comes back from disk as it was', () {
