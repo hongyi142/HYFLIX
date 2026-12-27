@@ -841,6 +841,18 @@ void main() {
     beat(0);
     // It asked Jon once how long messages take.
     expect(FakeWire.last!.sent.where((m) => m['do'] == 'ask').length, 1);
+    // After a message is sent, the next letters are still for the chat.
+    await t.enterText(find.byType(TextField).hitTestable(), 'hi');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pump();
+    expect(FakeWire.last!.sent.last['text'], 'hi');
+    expect(typing(), true);
+    final on = FakeEngine.last!.playing;
+    await t.sendKeyEvent(LogicalKeyboardKey.space);
+    await t.pump();
+    expect(FakeEngine.last!.playing, on);
+    FocusManager.instance.primaryFocus!.unfocus(disposition: UnfocusDisposition.previouslyFocusedChild);
+    await t.pump();
     // Jon's place becomes mine, and my pause reaches Jon.
     FakeWire.last!.heard({'do': 'seek', 'from': 'j', 'name': 'Jon', 't': 600, 'playing': true, 'ep': 12});
     await t.pump(const Duration(seconds: 1));

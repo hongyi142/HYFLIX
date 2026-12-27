@@ -580,8 +580,11 @@ Widget errorLine(String t) => Semantics(
 );
 
 class Field extends StatelessWidget {
-  const Field(this.label, {super.key, this.ctrl, this.hint, this.error, this.hide = false, this.trail, this.onChange, this.onSubmit, this.auto, this.type, this.h = 52, this.r = 16, this.tint, this.name, this.lead, this.fs = 17, this.formats, this.focus = false, this.ls = 0, this.w = 500});
+  const Field(this.label, {super.key, this.ctrl, this.hint, this.error, this.hide = false, this.trail, this.onChange, this.onSubmit, this.auto, this.type, this.h = 52, this.r = 16, this.tint, this.name, this.lead, this.fs = 17, this.formats, this.focus = false, this.stay = false, this.ls = 0, this.w = 500});
   final String? label, hint, error, name;
+
+  /// Enter leaves the cursor here, as in a chat.
+  final bool stay;
   final TextEditingController? ctrl;
   final bool hide, focus;
   final Widget? trail, lead;
@@ -622,6 +625,7 @@ class Field extends StatelessWidget {
             obscureText: hide,
             autofocus: focus && node == null,
             onChanged: onChange,
+            onEditingComplete: stay && done == null ? ctrl?.clearComposing : null,
             onSubmitted: done == null ? onSubmit : (v) {
               done();
               onSubmit?.call(v);
