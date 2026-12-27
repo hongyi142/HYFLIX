@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hyflix/remote.dart';
 import 'package:hyflix/engine.dart';
 import 'package:hyflix/fetch.dart';
 import 'package:hyflix/torrent.dart';
@@ -140,6 +141,7 @@ class FakeEngine extends Engine {
   static FakeEngine? last;
   late final Timer _tick;
   List<Track?> picked = const [];
+  double rate = 1;
   @override
   void open(String src, double from, {bool slow = false}) {
     last = this;
@@ -165,7 +167,7 @@ class FakeEngine extends Engine {
   @override
   void seek(double to) { t = to; ended = false; notifyListeners(); }
   @override
-  void speed(double x) {}
+  void speed(double x) => rate = x;
   @override
   void volume(double x) {}
   @override
@@ -768,6 +770,24 @@ void main() {
     expect(marksIn([{'title': 'Start', 'time': 0}, {'title': 'Opening', 'time': 60}, {'title': 'Part 1', 'time': 150}, {'title': 'Credits', 'time': 1300}], 1400), ((60.0, 150.0), 1300.0));
   });
 
+  testWidgets('one press of Back on a TV leaves a playing video', (t) async {
+    isTv = true;
+    addTearDown(() => isTv = false);
+    await start(t, sizes['desktop']!);
+    openPlayer(nav.currentContext!, 't225008', 2);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    // Long enough for the buttons to hide.
+    await t.pump(const Duration(seconds: 4));
+    // Android sends the key first, then the request to leave.
+    await t.sendKeyEvent(LogicalKeyboardKey.goBack, platform: 'android', physicalKey: PhysicalKeyboardKey.exit);
+    await t.pump();
+    await t.binding.handlePopRoute();
+    await t.pump(const Duration(seconds: 1));
+    await t.pump(const Duration(seconds: 1));
+    expect(find.byType(Player), findsNothing);
+  });
+
   testWidgets('player saves the place, and a guest party opens by itself', (t) async {
     await start(t, sizes['desktop']!);
     openPlayer(nav.currentContext!, 't225008', 2);
@@ -798,6 +818,29 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     await t.pump(const Duration(seconds: 1));
     expect(find.byType(Player), findsOneWidget);
+    // A small gap is closed by going a little faster or slower, a large one by jumping.
+    void beat(double by, {bool on = true}) => FakeWire.last!.heard({'do': 'beat', 'from': 'j', 'name': 'Jon', 't': FakeEngine.last!.t + by, 'playing': on, 'ep': 12});
+    beat(.1);
+    expect(FakeEngine.last!.rate, 1);
+    beat(1);
+    expect(FakeEngine.last!.rate, 1.05);
+    beat(-1);
+    expect(FakeEngine.last!.rate, .95);
+    // Without another beat it ends by itself.
+    await t.pump(const Duration(seconds: 10));
+    expect(FakeEngine.last!.rate, 1);
+    final at = FakeEngine.last!.t;
+    beat(20);
+    expect(FakeEngine.last!.t, closeTo(at + 20, .5));
+    expect(FakeEngine.last!.rate, 1);
+    // A pause puts me exactly where Jon is.
+    final still = FakeEngine.last!.t;
+    beat(1, on: false);
+    expect(FakeEngine.last!.t, closeTo(still + 1, .01));
+    expect(FakeEngine.last!.playing, false);
+    beat(0);
+    // It asked Jon once how long messages take.
+    expect(FakeWire.last!.sent.where((m) => m['do'] == 'ask').length, 1);
     // Jon's place becomes mine, and my pause reaches Jon.
     FakeWire.last!.heard({'do': 'seek', 'from': 'j', 'name': 'Jon', 't': 600, 'playing': true, 'ep': 12});
     await t.pump(const Duration(seconds: 1));
