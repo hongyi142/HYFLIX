@@ -180,6 +180,7 @@ class _PlayerState extends State<Player> {
   void _load([bool find = true, bool fresh = false]) {
     _shut();
     _was.clear();
+    _catchUp = 0;
     _over = false;
     offset = 0;
     if (video case final v? when kIsWeb && isTorrent(v) && app.torrents != 'TorBox') {
@@ -395,8 +396,8 @@ class _PlayerState extends State<Player> {
       f();
     }
 
-    // Together only works when everyone goes equally fast.
-    final speed = inParty ? '1x' : app.speed;
+    // Together only works when everyone goes equally fast, but for closing a small gap.
+    final speed = !inParty ? app.speed : _catchUp > 0 ? '1.05x' : _catchUp < 0 ? '0.95x' : '1x';
     on('speed', speed, () => e.speed(double.parse(speed.replaceAll('x', ''))));
     on('volume', mute ? 0.0 : vol, () => e.volume(mute ? 0 : vol));
     on('delay', offset, () => e.delaySubs(offset));
@@ -482,6 +483,10 @@ class _PlayerState extends State<Player> {
     if (inParty && app.party!.host && _clock!.tick % 5 == 0) room.tell('beat', t, playing);
     if (!playing || engine!.buffering) return;
     _watched++;
+    if (_catchUp != 0) {
+      _catchUp -= _catchUp.sign;
+      _sync();
+    }
     // In case the app is stopped from outside.
     if (_watched % 30 == 0) _keepPlace();
     if (app.skipIntros && intro && !inParty) return seek(engine!.intro!.$2);
@@ -503,6 +508,9 @@ class _PlayerState extends State<Player> {
     app.leaveParty();
     Navigator.of(context).pushReplacement(pageRoute(PartyPage(PartyView.ended, minutes: minutes, was: p)));
   }
+
+  /// Seconds left of going 5% faster, or slower when below 0, to get back in step with the party.
+  int _catchUp = 0;
 
   DateTime _mine = DateTime(0);
   void _tell(String what, double at, bool on) {
@@ -526,7 +534,18 @@ class _PlayerState extends State<Player> {
     }
     // The host's clock brings a video that is still loading to the right place.
     if (off || engine!.dur == 0) return;
-    if ((t - to).abs() > (what == 'seek' ? .5 : 3) && to < dur) engine!.seek(to);
+    final gap = to - t;
+    // Nobody notices a jump in a still picture, so a pause puts everyone in the same place.
+    if (gap.abs() > (!on ? .25 : what == 'seek' ? .5 : 3) && to < dur) {
+      engine!.seek(to);
+      _catchUp = 0;
+    } else if (!on) {
+      _catchUp = 0;
+    } else if (what == 'beat' && gap.abs() > .25) {
+      // At 5% each second closes a twentieth. The next beat counts again, and this ends by itself without one.
+      _catchUp = (gap * 20).round().clamp(-8, 8);
+    }
+    _sync();
     if (on != playing && !engine!.ended) on ? engine!.play() : engine!.pause();
     if (what == 'pause') room.note(tx('$who paused at ${clock(to)}', '$who在 ${clock(to)} 暂停了'));
     if (what != 'beat') poke();
@@ -670,12 +689,11 @@ class _PlayerState extends State<Player> {
   });
 
   /// What Back does on a TV before it leaves: puts away whatever is on top.
-  bool get _backs => isTv && !off && (menu != _Menu.none || adjust || nextUp || show && playing);
+  bool get _backs => isTv && !off && (menu != _Menu.none || adjust || nextUp);
   void _back() {
     if (menu != _Menu.none) return act(() => menu = _Menu.none);
     if (adjust) return endAdjust();
-    if (nextUp) return act(() => next = false);
-    hide();
+    if (nextUp) act(() => next = false);
   }
 
   /// While a video plays, left and right move through it, OK pauses, and up or down goes to the buttons.
@@ -725,6 +743,8 @@ class _PlayerState extends State<Player> {
     if (typing()) return KeyEventResult.ignored;
     final k = e.logicalKey, press = e is KeyDownEvent;
     if (isTv) {
+      // Android sends Back again as a request to leave, so the key itself does nothing.
+      if (k == LogicalKeyboardKey.goBack) return KeyEventResult.ignored;
       if (_remote(k, press) case final done?) return done;
     }
     if (adjust) {

@@ -1,3 +1,9 @@
 [build]
   command = "bash tool/web.sh"
   publish = "build/web"
+
+# Short enough to type on a TV: the newest Android app, which is also the TV app.
+[[redirects]]
+  from = "/tv"
+  to = "https://github.com/hongyi142/HYFLIX/releases/latest/download/hyflix-android.apk"
+  status = 302

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart' hide Track;
 import 'package:media_kit_video/media_kit_video.dart';
 import 'cues.dart';
+import 'remote.dart' show isTv;
 import 'sound.dart';
 import 'ui.dart' show isDesktopOs;
 import 'web/device.dart' if (dart.library.js_interop) 'web/browser.dart';
@@ -125,8 +126,10 @@ class _Mpv extends Engine {
     ];
   }
 
-  final _p = Player(configuration: PlayerConfiguration(title: 'HYFLIX', bufferSize: (isDesktopOs ? 128 : 48) * 1024 * 1024));
-  late final _screen = VideoController(_p);
+  final _p = Player(configuration: PlayerConfiguration(title: 'HYFLIX', bufferSize: (isDesktopOs ? 128 : isTv ? 32 : 48) * 1024 * 1024));
+  // Left alone, Android copies every picture through main memory, which TVs and projectors are too slow for.
+  // Straight to the graphics chip first, then the copy, then without the video chip.
+  late final _screen = VideoController(_p, configuration: VideoControllerConfiguration(hwdec: isTv ? 'mediacodec,mediacodec-copy' : null));
   late final List<StreamSubscription> _on;
   final _since = Stopwatch();
   double? _to;
@@ -180,6 +183,7 @@ class _Mpv extends Engine {
         // Slow servers get time to answer, and subtitle files next to a video are found.
         await _prop('network-timeout', slow ? '170' : '40');
         await _prop('sub-auto', 'fuzzy');
+        if (isTv) await _prop('demuxer-max-back-bytes', '${8 * 1024 * 1024}');
         await _prop('start', '${from.clamp(0, 99).toStringAsFixed(3)}%');
         if (!_gone) await _p.open(Media(src));
       } catch (_) {

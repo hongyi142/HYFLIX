@@ -91,6 +91,18 @@ class Room {
   void Function()? over;
   Timer? _lost;
 
+  /// Seconds a message takes from the host to here, half of there and back.
+  double _lag = 0;
+  final _watch = Stopwatch()..start();
+  int? _asked;
+
+  void _ask() {
+    final now = _watch.elapsedMilliseconds;
+    if (_asked != null && now - _asked! < 30000) return;
+    _asked = now;
+    _wire?.send({'do': 'ask', 'from': _me, 'at': now}).ignore();
+  }
+
   String _id() => '${newCode()}${newCode()}';
   bool _joined = false;
 
@@ -216,10 +228,19 @@ class Room {
         if (m['text'] is String) app.update(() => p.said.add(Line(name, _short(m['text'], 500))));
       case 'end':
         if (from == _host) _ended();
+      case 'ask':
+        if (p.host) _wire?.send({'do': 'answer', 'from': _me, 'to': from, 'at': m['at']}).ignore();
+      case 'answer':
+        final at = m['at'];
+        if (from != _host || m['to'] != _me || at != _asked) return;
+        final way = _watch.elapsedMilliseconds - _asked!;
+        // A slow one says more about a bad moment than about the distance.
+        if (way < 3000) _lag = way / 2000;
       case final what when const ['play', 'pause', 'seek', 'episode', 'beat'].contains(what):
         final t = m['t'], ep = m['ep'];
         if (t is! num || !t.isFinite || t < 0 || ep is! int || ep < 0 || ep > 9999) return;
         if (what == 'beat' && from != _host) return;
+        if (what == 'beat') _ask();
         // One that isn't in this list would leave everyone waiting for it.
         final all = episodesOf(p.k).length;
         if (p.k[0] == 'm' ? ep != 0 : ep == 0 || all > 0 && ep > all) return;
@@ -228,7 +249,9 @@ class Room {
           app.update(() => p.ep = ep);
           if (p.host) _show();
         }
-        follow?.call({...m, 'name': name, 't': t.toDouble(), 'playing': m['playing'] == true});
+        final on = m['playing'] == true;
+        // The video went on while this was on its way.
+        follow?.call({...m, 'name': name, 't': t + (on ? _lag : 0.0), 'playing': on});
     }
     if (p.said.length > 300) p.said.removeRange(0, 100);
   }
@@ -251,6 +274,8 @@ class Room {
     found = null;
     _lost?.cancel();
     _lost = null;
+    _lag = 0;
+    _asked = null;
     if (w == null) return;
     () async {
       try {

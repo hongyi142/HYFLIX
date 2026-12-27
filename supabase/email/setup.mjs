@@ -8,10 +8,10 @@ const headers = { Authorization: `Bearer ${process.env.SUPABASE_ACCESS_TOKEN}`, 
 
 // Supabase fills these in as it sends. The app saves lang on the account only when it is in Chinese.
 const either = (en, cn) => `{{ if .Data.lang }}${cn}{{ else }}${en}{{ end }}`;
-const last = either("The code works for one hour. If you didn’t ask for it, you can ignore this email.", "验证码一小时内有效。如果不是你本人操作，请忽略此邮件。");
+const last = either("It works for one hour. If you didn’t ask for it, you can ignore this email.", "一小时内有效。如果不是你本人操作，请忽略此邮件。");
 export const mails = {
-  confirmation: page(either("Enter it in HYFLIX to finish signing up.", "在 HYFLIX 中输入，即可完成注册。"), h(either("Confirm your email", "确认你的邮箱")) + p(either("Enter this code in HYFLIX to finish creating your account.", "在 HYFLIX 中输入此验证码，完成注册。")) + code("{{ .Token }}") + small(last)),
-  recovery: page(either("Enter it in HYFLIX to choose a new password.", "在 HYFLIX 中输入，即可设置新密码。"), h(either("Reset your password", "重设密码")) + p(either("Enter this code in HYFLIX, then choose a new password.", "在 HYFLIX 中输入此验证码，然后设置新密码。")) + code("{{ .Token }}") + small(last + " " + either("Your password stays the same until you change it.", "在你更改之前，密码保持不变。"))),
+  confirmation: page(either("Enter it in HYFLIX to finish signing up.", "在 HYFLIX 中输入，即可完成注册。"), h(either("Your code", "输入验证码")) + p(either("Enter it in HYFLIX to finish signing up.", "在 HYFLIX 中输入，完成注册。")) + code("{{ .Token }}") + small(last)),
+  recovery: page(either("Enter it in HYFLIX to choose a new password.", "在 HYFLIX 中输入，即可设置新密码。"), h(either("Reset your password", "重设密码")) + p(either("Enter this code in HYFLIX to choose a new one.", "在 HYFLIX 中输入此验证码，即可设置新密码。")) + code("{{ .Token }}") + small(last + " " + either("Your password stays the same until you change it.", "在你更改之前，密码保持不变。"))),
   email_change: page(either("One press and you’re done.", "点一下即可完成。"), h(either("Confirm your new email", "确认新邮箱")) + p(either("You asked to use {{ .NewEmail }} for HYFLIX. We send this to your old and new address, and both need confirming.", "你申请将 HYFLIX 邮箱更改为 {{ .NewEmail }}。新旧两个邮箱都会收到此邮件，都需要确认。")) + button(either("Confirm", "确认"), "{{ .ConfirmationURL }}") + small(either("If you didn’t ask for this, don’t press the button, and change your password.", "如果不是你本人操作，请不要点击按钮，并尽快更改密码。"))),
 };
 const { BREVO_LOGIN: login, BREVO_SMTP_KEY: key, EMAIL_FROM: from } = process.env;
