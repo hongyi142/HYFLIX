@@ -236,7 +236,7 @@ class TorBox {
     if (stop?.on ?? false) throw const Trouble('');
     switch (j is Map ? j['error'] : null) {
       case 'no_key':
-        throw const Trouble('Add your TorBox key in Settings, Sources.');
+        throw const Trouble('Add your TorBox key in Settings.');
       case 'bad_key':
         throw const Trouble('TorBox didn’t accept your key.');
       case 'busy':
@@ -268,7 +268,7 @@ class TorBox {
   }
 
   Future<dynamic> _ask(String path, {Map<String, String> q = const {}, List<int>? body, String? type}) async {
-    if (key.isEmpty) throw const Trouble('Add your TorBox key in Settings, Sources.');
+    if (key.isEmpty) throw const Trouble('Add your TorBox key in Settings.');
     try {
       final u = Uri.parse('$base/$path').replace(queryParameters: q.isEmpty ? null : q);
       final r = await stop.client.openUrl(body == null ? 'GET' : 'POST', u);
@@ -293,7 +293,7 @@ class TorBox {
 
   /// Throws when the key doesn't work.
   Future<void> check() async {
-    if (key.isEmpty) throw const Trouble('Add your TorBox key in Settings, Sources.');
+    if (key.isEmpty) throw const Trouble('Add your TorBox key in Settings.');
     if (kIsWeb) {
       await _web('check', {'key': key}, stop);
       return;

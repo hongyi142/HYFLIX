@@ -122,7 +122,11 @@ class _SettingsState extends State<Settings> {
         });
         account.delete(a.text).then((_) => app.say('Your account is deleted'), onError: (e) => mounted ? fail(e is AuthException && e.code == 'invalid_credentials' ? 'That password isn’t right.' : whyNot(e)) : null);
       case 'key':
-        x.isEmpty ? fail('Paste your TorBox key.') : ask(TorBox(x, Stop()).check().then((_) => account.saveTorbox(x)), 'TorBox connected', () => app.torboxKey = x);
+        x.isEmpty ? fail('Paste your TorBox key.') : ask(TorBox(x, Stop()).check().then((_) => account.saveTorbox(x)), 'TorBox connected', () {
+          app.torboxKey = x;
+          // A browser has no other way to play torrents.
+          if (kIsWeb) app.torrents = 'TorBox';
+        });
     }
   }
 
@@ -352,6 +356,15 @@ class _SettingsState extends State<Settings> {
         if (account.hasPassword) edit == 'pass'
             ? _form(f, 'Change your password', [_in('Current password', a, hide: true, auto: const [AutofillHints.password], focus: true), _in('New password', b, hide: true, auto: const [AutofillHints.newPassword])])
             : _row(f, 'Password', null, Btn('Change', h: 44, label: 'Change password', onTap: () => open('pass'))),
+      ]),
+      if (kIsWeb) _group([
+        edit == 'key'
+            ? _form(f, 'Add your TorBox key', [_in('Key', a, hide: true, focus: true)], busy ? 'Checking…' : 'Save')
+            : app.torboxKey.isEmpty
+            ? _row(f, 'Connect TorBox', 'Needs a key from your TorBox account.', Btn('Add key', look: Look.white, h: 44, onTap: () => open('key')))
+            : app.torrents == 'TorBox'
+            ? _row(f, 'TorBox connected', 'Your key is saved to your account.', Btn('Replace', h: 44, label: 'Replace TorBox key', onTap: () => open('key')))
+            : _row(f, 'TorBox is off', 'Your key is saved to your account.', Btn('Turn on', look: Look.white, h: 44, label: 'Turn on TorBox', onTap: () => app.update(() => app.torrents = 'TorBox'))),
       ]),
       if (kIsWeb) _group([_row(f, 'HYFLIX app', 'For downloads and offline viewing.', Btn('Get the app', h: 44, onTap: () => launchUrl(Uri.base.resolve('/download/'), webOnlyWindowName: '_self')))]),
       Padding(padding: const EdgeInsets.only(top: 20), child: Align(alignment: Alignment.centerLeft, child: Btn('Sign out', onTap: account.signOut))),

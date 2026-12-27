@@ -73,7 +73,7 @@ const torrentsDirectWeb = 'Direct torrents only work in the HYFLIX app. Choose T
 
 const torrentFileWeb = 'Torrent files only work in the HYFLIX app. Paste a magnet link instead.';
 
-const torrentsOff = 'Torrents are off. Turn them on in Settings, Sources.';
+const torrentsOff = 'Torrents are off. Turn them on in Settings.';
 
 /// Finds a subtitle on the internet and saves it in [dir]. Gives the file, if there is one,
 /// and where to go on for another. [lang] is en or zh.
