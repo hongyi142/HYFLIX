@@ -690,6 +690,9 @@ class _PlayerState extends State<Player> {
     });
   }
 
+  /// Where the bar was pressed to hide the buttons. A hand is never quite still, so the mouse has to leave it to bring them back.
+  Offset? _hidAt;
+
   void hide() {
     setState(() => show = false);
     // The buttons are gone, so the remote is back to moving through the video.
@@ -986,7 +989,11 @@ class _PlayerState extends State<Player> {
       final cover = Rect.fromLTWH(vx + vw * (50 - box.w / 2) / 100, vy + vh * (100 - box.y - box.h) / 100, vw * box.w / 100, vh * box.h / 100);
       return MouseRegion(
         cursor: up || adjust || off ? MouseCursor.defer : SystemMouseCursors.none,
-        onHover: (e) => e.kind == PointerDeviceKind.mouse ? poke() : null,
+        onHover: (e) {
+          if (e.kind != PointerDeviceKind.mouse || _hidAt != null && (e.position - _hidAt!).distance < 24) return;
+          _hidAt = null;
+          poke();
+        },
         child: ClipRect(
           child: Stack(
             fit: StackFit.expand,
@@ -1023,6 +1030,29 @@ class _PlayerState extends State<Player> {
                     child: Align(
                       alignment: const Alignment(0, -.12),
                       child: _fade(upSmall, Row(mainAxisSize: MainAxisSize.min, spacing: w < 500 ? 24 : 44, children: [_jump('b10', 60, 38), _play(76, 36), _jump('f10', 60, 38)])),
+                    ),
+                  ),
+                // The space between the buttons, from the timeline down.
+                if (!small)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: 150,
+                    child: _fade(
+                      up,
+                      GestureDetector(
+                        key: const Key('bar'),
+                        behavior: HitTestBehavior.opaque,
+                        excludeFromSemantics: true,
+                        onTapUp: (d) {
+                          keys.requestFocus();
+                          if (menu != _Menu.none) return act(() => menu = _Menu.none);
+                          _hide?.cancel();
+                          _hidAt = d.globalPosition;
+                          hide();
+                        },
+                      ),
                     ),
                   ),
                 Positioned(left: pad, right: pad, bottom: small ? 14 : 32, child: _fade(small ? upSmall : up, small ? _bottomSmall() : _bottom(w))),

@@ -10,11 +10,13 @@ import 'save.dart';
 import 'screens/auth.dart';
 import 'screens/player.dart';
 import 'screens/title.dart';
+import 'screens/update.dart';
 import 'shell.dart';
 import 'splash.dart';
 import 'state.dart';
 import 'remote.dart';
 import 'ui.dart';
+import 'update.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -29,7 +31,10 @@ Future<void> main() async {
   if (WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'zh') app.language = '简体中文';
   // Other devices may have changed something while this one was away.
   AppLifecycleListener(
-    onResume: () => saver.sync().then((_) => app.tidy()).ignore(),
+    onResume: () {
+      saver.sync().then((_) => app.tidy()).ignore();
+      updater.look();
+    },
     onHide: () {
       app.keepPlace?.call();
       saver.now().ignore();
@@ -43,6 +48,8 @@ Future<void> main() async {
   );
   Timer.periodic(const Duration(hours: 1), (_) => app.tidy());
   runApp(Hyflix(start: account.start()));
+  updater.show = showUpdate;
+  updater.look();
 }
 
 class Hyflix extends StatelessWidget {

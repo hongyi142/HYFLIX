@@ -918,6 +918,22 @@ void main() {
     expect(find.byType(Player), findsNothing);
   });
 
+  testWidgets('pressing the bottom bar hides the buttons and keeps playing', (t) async {
+    await start(t, sizes['desktop']!);
+    openPlayer(nav.currentContext!, 't225008', 2);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    bool shown() => t.widget<IgnorePointer>(find.ancestor(of: find.byKey(const Key('bar')), matching: find.byType(IgnorePointer)).first).ignoring == false;
+    expect(shown(), true);
+    await t.tapAt(t.getCenter(find.byKey(const Key('bar'))) + const Offset(0, 25));
+    await t.pump(const Duration(milliseconds: 400));
+    expect(shown(), false);
+    expect(FakeEngine.last!.playing, true);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pump(const Duration(seconds: 1));
+    await t.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('player saves the place, and a guest party opens by itself', (t) async {
     await start(t, sizes['desktop']!);
     openPlayer(nav.currentContext!, 't225008', 2);

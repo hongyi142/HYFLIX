@@ -170,5 +170,11 @@ const words = {
   'Direct torrents only work in the HYFLIX app. Choose TorBox to play torrents here.': '直连种子只能在 HYFLIX 应用中使用。在浏览器中请使用 TorBox 播放种子。',
   'Torrent files only work in the HYFLIX app. Paste a magnet link instead.': '种子文件只能在 HYFLIX 应用中使用。请改用磁力链接。',
   'Movies and shows you save or watch will appear here.': '你收藏或观看的影视会显示在这里。',
+  // Updates
+  'The newest version, with fixes and improvements.': '最新版本，包含修复和改进。', 'Remind me later': '稍后提醒我', 'Keep browsing. It downloads in the background.': '你可以继续浏览，下载会在后台进行。',
+  'Download paused': '下载已暂停', 'Check your connection, then carry on from here.': '请检查网络，然后从这里继续。', 'Carry on': '继续', 'Cancel download': '取消下载', 'Ready when you are': '准备好了',
+  'HYFLIX closes, updates and opens again.': 'HYFLIX 会关闭、更新，然后重新打开。', 'HYFLIX closes. Then drag the new one into Applications.': 'HYFLIX 会关闭。然后把新版拖到“应用程序”。', 'Android asks you to confirm. You stay signed in.': '安卓系统会请你确认，你会保持登录。',
+  'Restart now': '立即重启', 'Open': '打开', 'Install': '安装', 'Couldn’t start the update. Try again.': '无法开始更新，请重试。', 'The file didn’t arrive in one piece. Try again.': '文件不完整，请重试。',
+  'HYFLIX can’t change its own folder. Move the folder to Documents, then try again.': 'HYFLIX 无法更改自己的文件夹。请把文件夹移到“文档”，然后重试。',
   'In this video': '视频自带', 'From the internet': '来自网络', 'Looking online': '正在网上查找', 'None found online': '网上没有找到', 'Can’t look online right now': '暂时无法上网查找',
 };

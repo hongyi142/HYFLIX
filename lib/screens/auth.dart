@@ -256,7 +256,13 @@ class _AuthState extends State<Auth> {
 
 /// A tilted wall of what's popular now. Stays a plain red glow until it loads, or offline.
 class PosterWall extends StatefulWidget {
-  const PosterWall({super.key});
+  const PosterWall({super.key, this.tile, this.drift});
+
+  /// How wide each poster is. Setting it leaves out the shade the sign-in form needs.
+  final double? tile;
+
+  /// Slides the rows slowly past each other.
+  final Animation<double>? drift;
   @override
   State<PosterWall> createState() => _PosterWallState();
 }
@@ -273,7 +279,7 @@ class _PosterWallState extends State<PosterWall> {
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xff4a0d16), bg])),
+    decoration: widget.tile != null ? const BoxDecoration() : const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xff4a0d16), bg])),
     child: ListenableBuilder(
       listenable: app,
       builder: (context, _) {
@@ -285,9 +291,9 @@ class _PosterWallState extends State<PosterWall> {
         if (pics.isEmpty) return const SizedBox.expand();
         return LayoutBuilder(
           builder: (_, b) {
-            final w = Fit(context).phone ? 112.0 : 196.0, h = w * 1.5, gap = w * .08;
+            final drift = widget.drift, w = widget.tile ?? (Fit(context).phone ? 112.0 : 196.0), h = w * 1.5, gap = w * .08;
             // Big enough that no corner shows once it is tilted.
-            final wide = b.maxWidth * cos(tilt) + b.maxHeight * sin(-tilt), high = b.maxHeight * cos(tilt) + b.maxWidth * sin(-tilt);
+            final wide = b.maxWidth * cos(tilt) + b.maxHeight * sin(-tilt) + (drift == null ? 0 : 140), high = b.maxHeight * cos(tilt) + b.maxWidth * sin(-tilt);
             final cols = (wide / (w + gap)).ceil() + 1, rows = (high / (h + gap)).ceil();
 final f = Fit(context), form = (f.desk ? 96 : 48) + _AuthState.wide;
             return Stack(
@@ -304,8 +310,9 @@ final f = Fit(context), form = (f.desk ? 96 : 48) + _AuthState.wide;
                         spacing: gap,
                         children: [
                           for (var r = 0; r < rows; r++)
-                            Transform.translate(
-                              offset: Offset(r.isOdd ? w / 4 : -w / 4, 0),
+                            AnimatedBuilder(
+                              animation: drift ?? kAlwaysDismissedAnimation,
+                              builder: (_, row) => Transform.translate(offset: Offset((r.isOdd ? 1 : -1) * (w / 4 + (drift == null ? 0 : 140 * drift.value - 70)), 0), child: row),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 spacing: gap,
@@ -323,9 +330,11 @@ final f = Fit(context), form = (f.desk ? 96 : 48) + _AuthState.wide;
                     ),
                   ),
                 ),
-                ColoredBox(color: shade(.22)),
+                if (widget.tile == null) ColoredBox(color: shade(.22)),
                 // Dark under the logo and the form, wherever the window's edge is.
-                if (f.phone)
+                if (widget.tile != null)
+                  const SizedBox()
+                else if (f.phone)
                   DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: const [0, .15, .36, .5, .7], colors: [shade(.85), shade(.7), shade(0), shade(0), shade(.8)])))
                 else
                   Align(

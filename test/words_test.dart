@@ -7,6 +7,8 @@ const _keep = {
   'HYFLIX', 'TorBox', 'Hana Lin', 'Inter', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Malgun Gothic', 'Yu Gothic', //
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'A-Z',
   'KEYFORMAT="identity"', 'vietnamese|tiếng việt|越南语',
+  // The updater's own words, for Windows and the release notes.
+  'Update: ', 'cut short', 'SystemRoot', 'Stop', 'Bypass',
   // The pretend subtitles.
   'That lantern was lit for me.',
 };
