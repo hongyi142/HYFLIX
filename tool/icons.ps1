@@ -56,3 +56,25 @@ foreach ($d in @(('mdpi', 1), ('hdpi', 1.5), ('xhdpi', 2), ('xxhdpi', 3), ('xxxh
   # Phones cut their own shape out of the middle two thirds of this one.
   New-Icon "$res/mipmap-$($d[0])/ic_launcher_front.png" ([int](108 * $d[1])) -Fill .35 -Tile 0
 }
+
+# Windows keeps every size in one file, so none is shrunk on the way. In the small ones the mark is bigger.
+$sizes = 16, 20, 24, 32, 40, 48, 64, 256
+$bits = foreach ($s in $sizes) {
+  $t = "build/icon-$s.png"
+  New-Icon $t $s -Round .2 -Fill $(if ($s -le 32) { .72 } else { .6 })
+  , [IO.File]::ReadAllBytes((Join-Path $Out $t))
+  Remove-Item -LiteralPath (Join-Path $Out $t)
+}
+$ico = Join-Path $Out 'windows/runner/resources/app_icon.ico'
+New-Item -ItemType Directory -Force (Split-Path $ico) | Out-Null
+$w = New-Object IO.BinaryWriter ([IO.File]::Create($ico))
+$w.Write([uint16]0); $w.Write([uint16]1); $w.Write([uint16]$sizes.Count)
+$at = 6 + 16 * $sizes.Count
+for ($i = 0; $i -lt $sizes.Count; $i++) {
+  $side = [byte]($sizes[$i] % 256) # 256 is written as 0
+  $w.Write($side); $w.Write($side); $w.Write([uint16]0); $w.Write([uint16]1); $w.Write([uint16]32)
+  $w.Write([uint32]$bits[$i].Length); $w.Write([uint32]$at)
+  $at += $bits[$i].Length
+}
+foreach ($x in $bits) { $w.Write([byte[]]$x) }
+$w.Close()
