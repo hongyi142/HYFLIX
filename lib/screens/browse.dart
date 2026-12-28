@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart' hide Title;
 import '../data.dart';
 import '../load.dart';
@@ -18,7 +19,7 @@ class Browse extends StatefulWidget {
 class _BrowseState extends State<Browse> {
   String genre = 'All', region = 'All', year = 'All', sort = 'Popular';
   int? day;
-  final scroll = ScrollController();
+  final scroll = Glide();
 
   @override
   void dispose() {
@@ -82,10 +83,9 @@ class _BrowseState extends State<Browse> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: app,
-    builder: (context, _) {
-      final f = Fit(context), title = f.desk ? widget.type : 'Browse', adv = app.advancedFilters;
+  Widget build(BuildContext context) => Live(
+    (context) {
+      final f = Fit(context), title = f.desk ? widget.type : 'Browse', adv = app.advancedFilters, name = MediaQuery.textScalerOf(context).scale(f.pick(30, 38, 36)) * 1.08;
       // Turned off in Settings: nothing may stay on that the simple row can't show.
       if (!adv && !chipsOf[widget.type]!.any((v) => _chosen(v) && (v == 'All' || year == 'All' && (genre == 'All' || region == 'All')))) genre = region = year = 'All';
       return Stack(
@@ -97,12 +97,11 @@ class _BrowseState extends State<Browse> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Padding(padding: EdgeInsets.symmetric(horizontal: f.x), child: h1(title, f.pick(30, 38, 36))),
-                if (!f.desk)
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(f.x, 14, f.x, 0),
-                    child: Seg(const ['Movies', 'Shows', 'Anime'], widget.type, (v) => app.go(v == 'Movies' ? Section.movies : v == 'Shows' ? Section.shows : Section.anime), fill: true),
-                  ),
+                if (f.desk)
+                  Padding(padding: EdgeInsets.symmetric(horizontal: f.x), child: h1(title, 38))
+                else
+                  // [_types] goes in the space under the title.
+                  Container(height: name + 66, alignment: Alignment.topLeft, padding: EdgeInsets.symmetric(horizontal: f.x), child: h1(title, f.pick(30, 38, 36))),
                 Padding(
                   padding: adv ? EdgeInsets.fromLTRB(f.desk ? f.x : 0, f.desk ? 14 : 10, f.desk ? f.x : 0, f.desk && !filtered ? 12 : 4) : EdgeInsets.only(top: f.desk ? 16 : 12, bottom: 2),
                   child: !adv ? _simple(f) : Column(
@@ -117,7 +116,28 @@ class _BrowseState extends State<Browse> {
               ],
             ),
           ),
-          Align(alignment: Alignment.topCenter, child: SizedBox(height: f.desk ? 104 : f.top + 14, child: Scrim([(0, bg), (.55, bg), (1, shade(0))], down: true))),
+          if (f.desk) Align(alignment: Alignment.topCenter, child: SizedBox(height: 104, child: Scrim([(0, bg), (.55, bg), (1, shade(0))], down: true))) else _types(f, name + 14),
+        ],
+      );
+    },
+  );
+
+  /// Movies, Shows and Anime. Scrolls up with the title, [under] it, then stays at the top.
+  /// Outside the scrolling, so it can be tapped while the page still moves.
+  Widget _types(Fit f, double under) => AnimatedBuilder(
+    animation: Listenable.merge([scroll, app]),
+    builder: (context, _) {
+      final off = scroll.hasClients ? scroll.offset : 0.0, top = f.top + 8 + math.max(0.0, under - off), stuck = ((off - under) / 12).clamp(0.0, 1.0);
+      return Stack(
+        children: [
+          Positioned(left: 0, right: 0, top: 0, height: f.top + 14 + 70 * stuck, child: IgnorePointer(child: Scrim([(0, bg), (stuck > 0 ? .9 : .55, bg), (1, shade(0))], down: true))),
+          Positioned(
+            left: f.x,
+            right: f.x,
+            top: top,
+            // The page it leaves shows the new choice too, while it fades.
+            child: Seg(const ['Movies', 'Shows', 'Anime'], switch (app.section) { Section.movies => 'Movies', Section.shows => 'Shows', Section.anime => 'Anime', _ => widget.type }, (v) => app.go(v == 'Movies' ? Section.movies : v == 'Shows' ? Section.shows : Section.anime), fill: true),
+          ),
         ],
       );
     },

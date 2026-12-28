@@ -127,9 +127,9 @@ class _SettingsState extends State<Settings> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([app, app.dl, chinese]),
-    builder: (context, _) {
+  Widget build(BuildContext context) => Live(
+    also: Listenable.merge([app.dl, chinese]),
+    (context) {
       final f = Fit(context), s = sec ?? 'Account';
       if (f.desk) {
         return Stack(

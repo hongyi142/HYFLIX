@@ -400,9 +400,9 @@ class _LibraryState extends State<Library> {
   // ---------- Pages
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([app, app.dl]),
-    builder: (context, _) {
+  Widget build(BuildContext context) => Live(
+    also: app.dl,
+    (context) {
       final f = Fit(context);
       var cards = switch (v) { _V.list => list, _V.hist => hist, _V.down => down, _V.show => eps, _V.folder => _titles(edit ? app.list : app.inFolder(app.folder(k) ?? const Folder('', '', [], 0))), _ => <_Card>[] };
       // The last downloaded episode can be removed elsewhere.

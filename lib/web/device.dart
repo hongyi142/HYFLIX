@@ -10,6 +10,9 @@ import 'package:window_manager/window_manager.dart';
 const canFill = true;
 Future<void> fillScreen(bool on) => windowManager.setFullScreen(on);
 
+/// Only iPhone browsers need them, see browser.dart.
+void captions(String text) {}
+
 /// Only browsers leave full screen by themselves.
 void Function() onLeftFull(void Function() f) => () {};
 

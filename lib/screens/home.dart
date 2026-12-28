@@ -30,9 +30,8 @@ class Home extends StatelessWidget {
   const Home({super.key});
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: app,
-    builder: (context, _) {
+  Widget build(BuildContext context) => Live(
+    (context) {
       final f = Fit(context), all = app.continuing, going = all.where((w) => titleOf(w.k).full).toList(), fresh = going.isEmpty;
       // Popular titles stand in only when there really is nothing to continue.
       final hold = fresh && all.isNotEmpty && api.waiting;

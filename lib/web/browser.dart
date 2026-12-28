@@ -6,23 +6,64 @@ import 'dart:js_interop_unsafe';
 import 'package:media_kit/media_kit.dart';
 import 'package:web/web.dart';
 
-/// iPhones only let a video itself fill the screen, not a page.
-bool get canFill => document.fullscreenEnabled;
+/// iPhones only let a video itself fill the screen, not a page. It then has the phone's own buttons.
+bool get canFill => document.fullscreenEnabled || HTMLVideoElement().has('webkitEnterFullscreen');
+
+void Function()? _left;
+HTMLVideoElement? _filled;
+TextTrack? _track;
+VTTCue? _cue;
+
 Future<void> fillScreen(bool on) async {
   try {
-    if (on) {
+    if (!document.fullscreenEnabled) {
+      on ? _fillVideo() : _filled?.callMethod<JSAny?>('webkitExitFullscreen'.toJS);
+    } else if (on) {
       await document.documentElement!.requestFullscreen().toDart;
     } else if (document.fullscreenElement != null) {
       await document.exitFullscreen().toDart;
     }
-  } catch (_) {} // The browser said no, and nothing changes.
+  } catch (_) {
+    _left?.call(); // The browser said no, and nothing changes.
+  }
 }
 
-/// Calls [f] when the person leaves full screen with the browser's own Esc. Returns how to stop.
+void _fillVideo() {
+  final all = document.querySelectorAll('video'), v = all.item(all.length - 1) as HTMLVideoElement;
+  v.callMethod<JSAny?>('webkitEnterFullscreen'.toJS);
+  if (v != _filled) {
+    _filled = v;
+    _track = v.addTextTrack('subtitles', 'HYFLIX');
+    _cue = null;
+    v.addEventListener('webkitendfullscreen', ((Event _) {
+      _track?.mode = 'disabled';
+      _left?.call();
+    }).toJS);
+  }
+  _track!.mode = 'showing';
+}
+
+/// The page's own subtitles are out of sight while an iPhone shows only the video, so it gets them too.
+void captions(String text) {
+  final v = _filled, track = _track;
+  if (v == null || track == null || track.mode != 'showing') return;
+  if (_cue case final old?) {
+    if (old.text == text) return;
+    track.removeCue(old);
+    _cue = null;
+  }
+  if (text.isNotEmpty) track.addCue(_cue = VTTCue(v.currentTime, v.currentTime + 60, text));
+}
+
+/// Calls [f] when full screen ends without the app asking. Returns how to stop.
 void Function() onLeftFull(void Function() f) {
+  _left = f;
   final on = ((Event _) => document.fullscreenElement == null ? f() : null).toJS;
   document.addEventListener('fullscreenchange', on);
-  return () => document.removeEventListener('fullscreenchange', on);
+  return () {
+    if (_left == f) _left = null;
+    document.removeEventListener('fullscreenchange', on);
+  };
 }
 
 class Note {

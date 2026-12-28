@@ -31,7 +31,9 @@ class _ShellState extends State<Shell> {
     listenable: app,
     builder: (context, _) {
       final f = Fit(context), s = app.section;
-      seen.add(s);
+      if (seen.isEmpty) seen.add(s);
+      // The button lights up first. Building a new page can take a moment on a phone.
+      if (!seen.contains(s)) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? setState(() => seen.add(s)) : null);
       return CallbackShortcuts(
         bindings: {const SingleActivator(LogicalKeyboardKey.escape): () => app.stepBack[app.section]?.call()},
         child: PopScope(
@@ -96,6 +98,9 @@ class _PageState extends State<_Page> with SingleTickerProviderStateMixin {
   late final move = AnimationController(vsync: this, value: 1);
   late double o0 = goal, x0 = 0, x1 = 0;
 
+  /// Its own, so sections don't share one.
+  final glide = Glide();
+
   double get goal => widget.on ? 1 : 0;
   double get o => o0 + (goal - o0) * Curves.easeOut.transform(move.value);
   double get x => x0 + (x1 - x0) * settle.transform(move.value);
@@ -120,6 +125,7 @@ class _PageState extends State<_Page> with SingleTickerProviderStateMixin {
   @override
   void dispose() {
     move.dispose();
+    glide.dispose();
     super.dispose();
   }
 
@@ -132,7 +138,7 @@ class _PageState extends State<_Page> with SingleTickerProviderStateMixin {
         offstage: !widget.on && o == 0,
         child: Opacity(opacity: o, child: Transform.translate(offset: Offset(x, 0), child: child)),
       ),
-      child: RepaintBoundary(child: widget.child),
+      child: RepaintBoundary(child: PrimaryScrollController(controller: glide, child: widget.child)),
     )),
   );
 }

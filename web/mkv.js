@@ -351,7 +351,7 @@ async function feed(mb, el, media, { video, chosen, plain, length, at, inner, te
   if (at > 1) el.currentTime = at;
   const pictures = new mb.EncodedPacketSink(video);
   // Each jump starts a new run. An older one stops at its next step.
-  let setup, run = 0, from = 0, upTo = 0, closed = false, wake = () => {}, finding = Promise.resolve(), played = false, fails = 0, failedAt = 0;
+  let setup, keys = [], run = 0, from = 0, upTo = 0, closed = false, wake = () => {}, finding = Promise.resolve(), played = false, fails = 0, failedAt = 0;
   const live = (n) => !closed && n === run;
   const has = (t) => {
     for (let i = 0; i < buffer.buffered.length; i++) if (t >= buffer.buffered.start(i) - 0.1 && t < buffer.buffered.end(i) - 0.1) return true;
@@ -364,6 +364,8 @@ async function feed(mb, el, media, { video, chosen, plain, length, at, inner, te
     buffer.remove(a, b);
     await settled();
   };
+  // Browsers remove on to the next key picture, which can take the one on screen too. So stop at one already watched.
+  const free = (t) => drop(0, keys.findLast((x) => x <= t) ?? 0);
 
   async function push(n, data) {
     for (;;) {
@@ -376,7 +378,7 @@ async function feed(mb, el, media, { video, chosen, plain, length, at, inner, te
       } catch (e) {
         if (e.name !== "QuotaExceededError") throw e;
         // Full: let go of what was watched, and wait for more of it.
-        await drop(0, el.currentTime - 3);
+        await free(el.currentTime - 3);
         await wait(500);
       }
     }
@@ -393,6 +395,8 @@ async function feed(mb, el, media, { video, chosen, plain, length, at, inner, te
     if (!live(n)) return;
     if (media.readyState === "open") buffer.abort();
     await drop(0, Infinity);
+    if (!live(n)) return;
+    keys = [];
     let p = await find(n, t);
     if (!p || !live(n)) return;
     from = Math.min(from, p.timestamp);
@@ -423,12 +427,13 @@ async function feed(mb, el, media, { video, chosen, plain, length, at, inner, te
     };
     for (; p && live(n); p = await pictures.getNextPacket(p)) {
       while (live(n) && p.timestamp > el.currentTime + AHEAD) {
-        if (buffer.buffered.length && el.currentTime - BEHIND > buffer.buffered.start(0) + 5) await drop(0, el.currentTime - BEHIND);
+        if (buffer.buffered.length && el.currentTime - BEHIND > buffer.buffered.start(0) + 5) await free(el.currentTime - BEHIND);
         await Promise.race([wait(1000), new Promise((r) => (wake = r))]);
       }
       // These need pictures from before the start.
       if (p.timestamp < first) continue;
       queue.push(p);
+      if (p.type === "key" && live(n)) keys.push(p.timestamp);
       let i = times.length;
       while (i && times[i - 1] > p.timestamp) i--;
       times.splice(i, 0, p.timestamp);

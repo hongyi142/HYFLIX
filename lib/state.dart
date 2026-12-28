@@ -506,10 +506,21 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void go(Section s) => update(() {
+  /// Counts what changed, apart from the section on screen. See [Live].
+  int version = 0;
+
+  @override
+  void notifyListeners() {
+    version++;
+    super.notifyListeners();
+  }
+
+  void go(Section s) {
     section = s;
     hideTabs = false;
-  });
+    // The pages show the same as before, so they needn't be built again.
+    super.notifyListeners();
+  }
 
   /// [fresh] is a brand new account with nothing watched or saved.
   void signIn({bool fresh = false, String? name, String? email}) {
@@ -518,7 +529,8 @@ class AppState extends ChangeNotifier {
     signedIn = true;
     // The made-up library is only for tests. [saver] fills in the real one.
     section = Section.home;
-    DateTime ago(int days) => DateTime.now().subtract(Duration(days: days));
+    final now = DateTime.now();
+    DateTime ago(int days) => now.subtract(Duration(days: days));
     hist = fresh ? [] : [Watch('t90761', 12, 72, ago(0)), Watch('t225008', 2, 15, ago(0)), Watch('m157336', 0, 38, ago(1)), Watch('t106449', 31, 60, ago(1)), Watch('t90761', 11, 100, ago(1)), Watch('t95480', 4, 46, ago(3)), Watch('m682110', 0, 24, ago(3)), Watch('t95396', 5, 100, ago(4)), Watch('m396535', 0, 100, ago(4))];
     recent = [];
     _listed.clear();
