@@ -9,7 +9,7 @@ const TMDB_KEY = Deno.env.get("TMDB_API_KEY") ?? "";
 const MIN = 60e3;
 const DAY = 24 * 3600e3;
 /** Raise when answers change, so saved copies of the old ones are not used. */
-const SHAPE = 4;
+const SHAPE = 5;
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 
 class Oops extends Error {
@@ -140,11 +140,11 @@ async function searchProvider(ctx: Ctx, provider: Provider, queries: string[], f
 
 const cjk = /[\u4e00-\u9fff]/;
 
-async function tmdbZh(k: string): Promise<string> {
+async function tmdbName(k: string, lang: "en-US" | "zh-CN"): Promise<string> {
   if (!TMDB_KEY || !/^[mt]\d{1,9}$/.test(k)) return "";
   const type = k[0] === "m" ? "movie" : "tv";
   try {
-    const r = await fetch(`https://api.themoviedb.org/3/${type}/${k.slice(1)}?${new URLSearchParams({ api_key: TMDB_KEY, language: "zh-CN" })}`, { signal: AbortSignal.timeout(7000) });
+    const r = await fetch(`https://api.themoviedb.org/3/${type}/${k.slice(1)}?${new URLSearchParams({ api_key: TMDB_KEY, language: lang })}`, { signal: AbortSignal.timeout(7000) });
     if (!r.ok) {
       await r.body?.cancel();
       return "";
@@ -153,6 +153,32 @@ async function tmdbZh(k: string): Promise<string> {
     return `${(type === "movie" ? j.title : j.name) ?? ""}`.trim();
   } catch {
     return "";
+  }
+}
+
+const tmdbZh = (k: string) => tmdbName(k, "zh-CN");
+
+/** The English and Chinese names and release year for a TMDB id, to tell one film from another in a pack. */
+async function tmdbMeta(k: string): Promise<{ en: string; zh: string; year: number }> {
+  if (!TMDB_KEY || !/^[mt]\d{1,9}$/.test(k)) return { en: "", zh: "", year: 0 };
+  const type = k[0] === "m" ? "movie" : "tv";
+  try {
+    const [en, zh] = await Promise.all(["en-US", "zh-CN"].map(async (language) => {
+      const r = await fetch(`https://api.themoviedb.org/3/${type}/${k.slice(1)}?${new URLSearchParams({ api_key: TMDB_KEY, language })}`, { signal: AbortSignal.timeout(7000) });
+      if (!r.ok) {
+        await r.body?.cancel();
+        return null;
+      }
+      return await r.json();
+    }));
+    const date = `${en?.release_date ?? en?.first_air_date ?? ""}`;
+    return {
+      en: `${(type === "movie" ? en?.title : en?.name) ?? ""}`.trim(),
+      zh: `${(type === "movie" ? zh?.title : zh?.name) ?? ""}`.trim(),
+      year: Number(date.slice(0, 4)) || 0,
+    };
+  } catch {
+    return { en: "", zh: "", year: 0 };
   }
 }
 
@@ -238,6 +264,10 @@ async function torrents(p: URLSearchParams, ctx: Ctx, fresh: boolean) {
   if (!imdb) return { imdb: "", streams: [] };
   const key = `tor:${imdb}:${type}:${s}:${e}:${SHAPE}`;
   return cached(ctx, key, 15 * MIN, fresh, async () => {
+    const info = /^[mt]\d{1,9}$/.test(k)
+      ? await cached(ctx, `meta:${k}:${SHAPE}`, 30 * DAY, false, () => tmdbMeta(k), (x) => !!(x.en || x.zh))
+      : { en: "", zh: "", year: 0 };
+    const titles = [info.en, info.zh, (p.get("name") ?? "").trim(), (p.get("orig") ?? "").trim()].filter(Boolean);
     const path = type === "tv" && s > 0 && e > 0 ? `/stream/series/${imdb}:${s}:${e}.json` : `/stream/movie/${imdb}.json`;
     const lists = await Promise.all(ADDONS.map(async (a) => {
       try {
@@ -253,7 +283,7 @@ async function torrents(p: URLSearchParams, ctx: Ctx, fresh: boolean) {
         return [];
       }
     }));
-    return { imdb, streams: rankTorrents(lists.flat()) };
+    return { imdb, streams: rankTorrents(lists.flat(), titles, type === "movie", info.year) };
   }, (x) => x.streams.length > 0);
 }
 

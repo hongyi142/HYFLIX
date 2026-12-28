@@ -103,6 +103,9 @@ void main() {
     expect(hit?.src, contains('second.mkv'));
     expect(hit?.more, [contains('first.mkv')]);
     expect(hit?.thenVod, true);
+    final h = hit!;
+    expect(h.files[h.src], 'second.mkv');
+    expect(h.files[h.more.first], 'first.mkv');
   });
 
   test('a torrent search offers two links and then the video sites', () async {
@@ -123,6 +126,9 @@ void main() {
     expect(hit?.src, contains(a));
     expect(hit?.more, [contains(b)]);
     expect(hit?.thenVod, true);
+    final h = hit!;
+    expect(h.files[h.src], 'first.mkv');
+    expect(h.files[h.more.first], 'second.mkv');
   });
 
   test('the video sites can be asked alone after torrents fail', () async {

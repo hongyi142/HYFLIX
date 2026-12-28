@@ -122,3 +122,28 @@ test("reads torrent streams from Stremio add-ons", () => {
     ["cccc", "720p", 900],
   ]);
 });
+
+test("a film collection pack stays behind a single film and names the wanted file", () => {
+  const pack = "a".repeat(40), single = "b".repeat(40);
+  const rows = torrentsIn({ streams: [
+    { name: "Torrentio\n4k", title: "Barbie as Rapunzel 2002 Swan Lake 2003 The Nutcracker 2001 The Princess and the Pauper 2004\n👤 13", infoHash: pack, fileIdx: 83, behaviorHints: { filename: "Barbie as Rapunzel 2002.Title3_1.mkv" } },
+    { name: "Torrentio\n4k", title: "Barbie as Rapunzel 2002 Swan Lake 2003 The Nutcracker 2001 The Princess and the Pauper 2004\n👤 4", infoHash: pack, fileIdx: 84, behaviorHints: { filename: "Barbie in The Nutcracker 2001.Title1_834804230.mkv" } },
+    { name: "Torrentio\n1080p", title: "Barbie in the Nutcracker 2001 1080p WEBRip\n👤 132 💾 1.47 GB", infoHash: single, fileIdx: 0, behaviorHints: { filename: "Barbie.In.The.Nutcracker.2001.1080p.WEBRip.mp4" } },
+  ] }, "Torrentio");
+
+  const ranked = rankTorrents(rows, ["Barbie in the Nutcracker", "芭比与胡桃夹子的梦幻之旅"], true, 2001);
+  same(ranked.map((s) => [s.infoHash.slice(0, 4), s.filename]), [
+    ["bbbb", "Barbie.In.The.Nutcracker.2001.1080p.WEBRip.mp4"],
+    ["aaaa", "Barbie in The Nutcracker 2001.Title1_834804230.mkv"],
+  ]);
+
+  // With no film hint yet (Chinese UI title only), the pack copy still resolves by its own English name.
+  const mermaidia = torrentsIn({ streams: [
+    { name: "Torrentio\n4k", title: "Barbie Fairytopia 2004 Mermaidia 2006 Magic of the Rainbow 2006 4K 2160p\n👤 2", infoHash: "c".repeat(40), fileIdx: 172, behaviorHints: { filename: "Barbie Fairytopia 2004.Title3_1.mkv" } },
+    { name: "Torrentio\n4k", title: "Barbie Fairytopia 2004 Mermaidia 2006 Magic of the Rainbow 2006 4K 2160p\n👤 2", infoHash: "c".repeat(40), fileIdx: 173, behaviorHints: { filename: "Barbie Fairytopia Mermaidia 2006.Title4_1.mkv" } },
+  ] }, "Torrentio");
+  same(rankTorrents(mermaidia, ["Barbie Fairytopia: Mermaidia"], true, 2006).map((s) => s.filename), ["Barbie Fairytopia Mermaidia 2006.Title4_1.mkv"]);
+
+  // Without the movie flag the old quality-first order is unchanged.
+  same(rankTorrents(rows).map((s) => s.infoHash.slice(0, 4)), ["aaaa", "bbbb"]);
+});

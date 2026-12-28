@@ -27,14 +27,14 @@ class Found {
 }
 
 /// Swapped out in tests.
-Future<Found> Function(String src, String k, int ep, String? part, Stop stop) findTorrent = _find;
+Future<Found> Function(String src, String k, int ep, String? part, Stop stop, {String? hint}) findTorrent = _find;
 
-Future<Found> _find(String src, String k, int ep, String? part, Stop stop) async {
+Future<Found> _find(String src, String k, int ep, String? part, Stop stop, {String? hint}) async {
   if (app.torrents == 'Off') throw const Trouble(torrentsOff);
   // A browser has no direct connections, so it uses TorBox even when the account's setting is Direct.
-  if (app.torrents == 'Direct' && !kIsWeb) return direct.play(src, k, ep, part, stop);
+  if (app.torrents == 'Direct' && !kIsWeb) return direct.play(src, k, ep, part, stop, hint: hint);
   final box = TorBox(app.torboxKey, stop);
-  final url = await box.link(src, k, ep, part);
+  final url = await box.link(src, k, ep, part, hint: hint);
   return Found(url, box.files, () {}, sounds: box.sounds, swap: box.sounds.length > 1 ? box.swap : null);
 }
 
@@ -112,14 +112,14 @@ class Direct {
     }
   }
 
-  Future<Found> play(String src, String k, int ep, String? part, Stop stop) async {
+  Future<Found> play(String src, String k, int ep, String? part, Stop stop, {String? hint}) async {
     await _start();
     final key = _key(src), known = _open[key];
     if (_playing.contains(key)) throw const Trouble('This torrent is already playing.');
     _playing.add(key);
     try {
       final id = known?.id ?? await _add(src, key, '${(await _temp()).path}/${key.hashCode}', false, stop);
-      final files = await _files(id, stop, const Duration(seconds: 60)), want = partFor(files, k, ep, part);
+      final files = await _files(id, stop, const Duration(seconds: 60)), want = partFor(files, k, ep, part, hint: hint);
       final s = _lt.startStream(id, fileIndex: want.id, maxCacheBytes: 64 << 20);
       return Found(s.url, files, () {
         _lt.stopStream(s.id);
@@ -318,8 +318,8 @@ class TorBox {
   }
 
   /// A link to the right file, once TorBox has all of it.
-  Future<String> link(String src, String k, int ep, String? part, {Duration patience = const Duration(seconds: 25)}) async {
-    if (kIsWeb) return _linkWeb(src, k, ep, part, patience);
+  Future<String> link(String src, String k, int ep, String? part, {String? hint, Duration patience = const Duration(seconds: 25)}) async {
+    if (kIsWeb) return _linkWeb(src, k, ep, part, patience, hint: hint);
     final id = await _add(src), since = Stopwatch()..start();
     while (true) {
       stop.check();
@@ -327,7 +327,7 @@ class TorBox {
       if (t is List) t = t.firstOrNull;
       files = [for (final f in t is Map ? t['files'] as List? ?? const [] : const []) Part(f['id'], f['name'] ?? '', f['size'] ?? 0)];
       if (files.isNotEmpty) {
-        final want = partFor(files, k, ep, part);
+        final want = partFor(files, k, ep, part, hint: hint);
         if (t['download_finished'] == true && t['download_present'] != false) {
           // TorBox takes the key in the address here, and answers with a link that doesn't contain it.
           final url = await _ask('torrents/requestdl', q: {'token': key, 'torrent_id': '$id', 'file_id': '${want.id}'});
@@ -350,14 +350,14 @@ class TorBox {
   }
 
   /// The same in a browser: the torbox function holds the key, picks the file and turns it into a link.
-  Future<String> _linkWeb(String src, String k, int ep, String? part, Duration patience) async {
+  Future<String> _linkWeb(String src, String k, int ep, String? part, Duration patience, {String? hint}) async {
     final id = await _add(src), since = Stopwatch()..start();
     while (true) {
       stop.check();
       final t = await _web('list', {'id': id}, stop), raw = t['files'];
       files = [for (final f in raw is List ? raw : const []) Part((f['id'] as num).toInt(), '${f['name'] ?? ''}', (f['size'] as num?)?.toInt() ?? 0)];
       if (files.isNotEmpty) {
-        final want = partFor(files, k, ep, part);
+        final want = partFor(files, k, ep, part, hint: hint);
         if (t['ready'] == true) {
           _playing = {'id': id, 'fileId': want.id};
           final d = await _web('link', _playing, stop);

@@ -9,7 +9,7 @@ import 'torrent.dart';
 
 /// A playable link: a direct video URL or a magnet link.
 class SourceHit {
-  const SourceHit(this.src, {this.more = const [], this.thenVod = false});
+  const SourceHit(this.src, {this.more = const [], this.thenVod = false, this.files = const {}});
   final String src;
 
   /// Other torrent links to try, in order, if [src] fails to play.
@@ -17,6 +17,9 @@ class SourceHit {
 
   /// Whether to ask the built-in video sites after every torrent has failed.
   final bool thenVod;
+
+  /// The add-on's file name for each link, when it named one. Tells the right film from the rest of a pack.
+  final Map<String, String> files;
 }
 
 /// How many add-on links are tried before falling back to the video sites.
@@ -171,14 +174,20 @@ class _Resolver {
         ..addAll(first)
         ..addAll(rest);
     }
-    final links = <String>[...direct];
+    final links = <String>[...direct], files = <String, String>{};
     for (final s in hashed) {
-      final src = magnetOf(s);
+      final src = magnetOf(s), file = '${s['filename'] ?? ''}'.trim();
       if (!links.contains(src)) links.add(src);
+      if (file.isNotEmpty) files[src] = file;
     }
     final pick = links.take(maxSourceTries).toList();
     if (pick.isEmpty) return null;
-    return SourceHit(pick.first, more: pick.skip(1).toList(), thenVod: thenVod);
+    final hints = <String, String>{};
+    for (final x in pick) {
+      final f = files[x];
+      if (f != null) hints[x] = f;
+    }
+    return SourceHit(pick.first, more: pick.skip(1).toList(), thenVod: thenVod, files: hints);
   }
 
   Future<SourceHit?> tryOne(Future<SourceHit?> Function() f) async {

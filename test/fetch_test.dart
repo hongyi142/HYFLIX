@@ -99,6 +99,26 @@ void main() {
     expect(partFor(const [Part(0, 'a.mkv', 1), Part(1, 'sample.mkv', 9), Part(2, 'b.txt', 99)], 'm1', 0, null).id, 0);
   });
 
+  test('a movie in a collection picks the file named for it, never the largest', () {
+    learn({'k': 'm98', 'kind': 'movie', 'name': 'Barbie in the Nutcracker', 'orig': '', 'year': 2001});
+    const files = [Part(0, 'Barbie Collection/Barbie as Rapunzel 2002.mkv', 900), Part(1, 'Barbie Collection/Barbie in the Nutcracker 2001.mkv', 500)];
+    expect(partFor(files, 'm98', 0, null).id, 1);
+    expect(partFor(files, 'm98', 0, null, hint: 'Barbie in The Nutcracker 2001.Title1.mkv').id, 1);
+    // A hint that names another film cannot override the film asked for.
+    expect(partFor(files, 'm98', 0, null, hint: 'Barbie as Rapunzel 2002.mkv').id, 1);
+  });
+
+  test('a movie torrent with no matching file asks, and a hint picks among neutral names', () {
+    learn({'k': 'm98', 'kind': 'movie', 'name': 'Barbie in the Nutcracker', 'orig': '', 'year': 2001});
+    const odd = [Part(0, 'Pack/a.mkv', 900), Part(1, 'Pack/b.mkv', 500)];
+    expect(() => partFor(odd, 'm98', 0, null), throwsA(isA<Which>()));
+    expect(partFor(odd, 'm98', 0, null, hint: 'b.mkv').id, 1);
+    // A short title does not match a longer word.
+    learn({'k': 'm97', 'kind': 'movie', 'name': 'Dark', 'orig': '', 'year': 2017});
+    const same = [Part(0, 'Darkness.mkv', 900), Part(1, 'Dark.mkv', 500)];
+    expect(partFor(same, 'm97', 0, null).id, 1);
+  });
+
   test('TorBox: adds the torrent, waits for it and never shows the key', () async {
     TorBox.base = 'http://127.0.0.1:${server.port}';
     var looks = 0;

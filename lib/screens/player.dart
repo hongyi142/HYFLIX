@@ -122,6 +122,9 @@ class _PlayerState extends State<Player> {
 
   /// Links still to try if the current one fails, and whether the video sites come last.
   final _more = <String>[];
+
+  /// The add-on's file name for each link, so a film in a pack is told from the rest.
+  final _fileHints = <String, String>{};
   bool _thenVod = false, _vodTried = false, _freshSource = false;
   int _tries = 0;
   String _why = '';
@@ -132,6 +135,7 @@ class _PlayerState extends State<Player> {
 
   void _resetFlow() {
     _more.clear();
+    _fileHints.clear();
     _thenVod = false;
     _vodTried = false;
     _tries = 0;
@@ -226,17 +230,20 @@ class _PlayerState extends State<Player> {
       if (hit == null) return setState(() => searching = false);
       searching = false;
       _auto = true;
-      _startFlow([hit.src, ...hit.more], hit.thenVod);
+      _startFlow([hit.src, ...hit.more], hit.thenVod, hit.files);
     }, onError: (_) {
       if (mounted && gen == _gen) setState(() => searching = false);
     });
   }
 
   /// Starts with [links] in order; after [thenVod] says to, the video sites come next.
-  void _startFlow(List<String> links, bool thenVod) {
+  void _startFlow(List<String> links, bool thenVod, [Map<String, String> files = const {}]) {
     _more
       ..clear()
       ..addAll(links);
+    _fileHints
+      ..clear()
+      ..addAll(files);
     _thenVod = thenVod;
     _vodTried = false;
     _tries = 0;
@@ -289,6 +296,7 @@ class _PlayerState extends State<Player> {
     searching = false;
     if (hit == null) return _finish();
     _more.clear();
+    _fileHints.clear();
     _tries = 0;
     _auto = true;
     app.found[(widget.k, ep)] = hit.src;
@@ -319,7 +327,7 @@ class _PlayerState extends State<Player> {
   Future<void> _find(String src) async {
     final stop = _stop = Stop(), n = ep;
     try {
-      final f = await findTorrent(src, widget.k, n, app.parts[(widget.k, n)], stop);
+      final f = await findTorrent(src, widget.k, n, app.parts[(widget.k, n)], stop, hint: _fileHints[src]);
       // Left, or chose something else meanwhile.
       if (stop.on) return f.close();
       _found = f;

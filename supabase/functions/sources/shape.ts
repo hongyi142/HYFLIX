@@ -238,14 +238,66 @@ export function torrentsIn(body: Any, source: string): Torrent[] {
   return out;
 }
 
-/** Removes repeats and puts the highest quality, best shared streams first. */
-export function rankTorrents(all: Torrent[]): Torrent[] {
+const STOP = new Set(["the", "a", "an", "and", "of", "in", "to", "as", "on", "at", "for", "de", "la", "le", "el"]);
+const wordsOf = (s: string): string[] => s.toLowerCase().match(/[a-z0-9]+|[\u4e00-\u9fff\uac00-\ud7af]+/g) ?? [];
+const hasCjk = /[\u4e00-\u9fff\uac00-\ud7af]/;
+
+/** Whether a file name names one of [titles], by its full name or by every meaningful word. */
+function namesOneOf(file: string, titles: string[]): boolean {
+  if (!file) return false;
+  const have = new Set(wordsOf(file));
+  for (const title of titles) {
+    const t = title.trim();
+    if (!t) continue;
+    if (hasCjk.test(t)) {
+      const a = clean(file), b = clean(t);
+      if (b.length >= 3 && a.includes(b)) return true;
+      continue;
+    }
+    const all = [...new Set(wordsOf(t))];
+    const need = all.filter((w) => (w.length > 1 || /\d/.test(w)) && !STOP.has(w));
+    const pick = need.length ? need : all;
+    if (pick.length && pick.every((w) => have.has(w))) return true;
+  }
+  return false;
+}
+
+/** A torrent carrying several films, judged from a late file index or several years in its title. */
+const isCollection = (s: Torrent) => {
+  if (s.fileIdx >= 10) return true;
+  const years = `${s.title} ${s.name}`.match(/(?<!\d)(?:19|20)\d{2}(?!\d)/g) ?? [];
+  return new Set(years).size >= 2;
+};
+
+/** Removes repeats and puts single films before collections, then the highest quality and best shared. */
+export function rankTorrents(all: Torrent[], titles: string[] = [], movie = false, year = 0): Torrent[] {
+  // How well a file names the wanted film; 0 when it says nothing about it.
+  const fit = (s: Torrent) => {
+    if (!s.filename) return 0;
+    let n = namesOneOf(s.filename, titles) ? 2 : 0;
+    if (year > 0 && wordsOf(s.filename).includes(`${year}`)) n++;
+    return n;
+  };
   const best = new Map<string, Torrent>();
   for (const s of all) {
     const key = s.infoHash || s.url || "";
     if (!key) continue;
     const old = best.get(key);
-    if (!old || s.seeders > old.seeders || (s.url && !old.url)) best.set(key, s);
+    if (!old) {
+      best.set(key, s);
+      continue;
+    }
+    // Copies of one pack list a file per film: keep the copy that names the wanted one.
+    const a = fit(s), b = fit(old);
+    if (a !== b ? a > b : s.seeders > old.seeders || (s.url && !old.url)) best.set(key, s);
   }
-  return [...best.values()].sort((a, b) => qualityRank[a.quality] - qualityRank[b.quality] || b.seeders - a.seeders).slice(0, 20);
+  const pack = (s: Torrent) => (movie && isCollection(s) ? 1 : 0);
+  return [...best.values()]
+    .sort((a, b) =>
+      pack(a) - pack(b) ||
+      (movie && pack(a) ? fit(b) - fit(a) : 0) ||
+      qualityRank[a.quality] - qualityRank[b.quality] ||
+      b.seeders - a.seeders
+    )
+    .slice(0, 20);
 }
