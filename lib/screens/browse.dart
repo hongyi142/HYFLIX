@@ -19,7 +19,7 @@ class Browse extends StatefulWidget {
 class _BrowseState extends State<Browse> {
   String genre = 'All', region = 'All', year = 'All', sort = 'Popular';
   int? day;
-  final scroll = ScrollController();
+  final scroll = Glide();
 
   @override
   void dispose() {

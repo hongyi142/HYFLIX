@@ -98,6 +98,9 @@ class _PageState extends State<_Page> with SingleTickerProviderStateMixin {
   late final move = AnimationController(vsync: this, value: 1);
   late double o0 = goal, x0 = 0, x1 = 0;
 
+  /// Its own, so sections don't share one.
+  final glide = Glide();
+
   double get goal => widget.on ? 1 : 0;
   double get o => o0 + (goal - o0) * Curves.easeOut.transform(move.value);
   double get x => x0 + (x1 - x0) * settle.transform(move.value);
@@ -122,6 +125,7 @@ class _PageState extends State<_Page> with SingleTickerProviderStateMixin {
   @override
   void dispose() {
     move.dispose();
+    glide.dispose();
     super.dispose();
   }
 
@@ -134,7 +138,7 @@ class _PageState extends State<_Page> with SingleTickerProviderStateMixin {
         offstage: !widget.on && o == 0,
         child: Opacity(opacity: o, child: Transform.translate(offset: Offset(x, 0), child: child)),
       ),
-      child: RepaintBoundary(child: widget.child),
+      child: RepaintBoundary(child: PrimaryScrollController(controller: glide, child: widget.child)),
     )),
   );
 }

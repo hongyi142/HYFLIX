@@ -754,6 +754,63 @@ List<Widget> progressOver(double p, {double inset = 12}) => [
   Positioned(left: inset, right: inset, bottom: inset, child: bar(p)),
 ];
 
+/// Keeps a card's place empty until it comes near the screen, then builds it for good.
+/// Rows and pages hold far more cards than fit, and building them all at once freezes a phone.
+/// A TV remote and screen readers look for cards out of sight, so there they are always built.
+class Near extends StatefulWidget {
+  const Near({super.key, required this.w, required this.h, required this.child});
+  final double w, h;
+  final Widget child;
+  @override
+  State<Near> createState() => _NearState();
+}
+
+class _NearState extends State<Near> {
+  bool near = isTv;
+
+  @override
+  Widget build(BuildContext context) {
+    if (near || MediaQuery.accessibleNavigationOf(context)) return widget.child;
+    return CustomPaint(size: Size(widget.w, widget.h), painter: _Nearby(MediaQuery.sizeOf(context), _come));
+  }
+
+  void _come() => WidgetsBinding.instance.addPostFrameCallback((_) => mounted && !near ? setState(() => near = true) : null);
+}
+
+/// Scrolling paints the whole page again, so this hears of every move.
+class _Nearby extends CustomPainter {
+  const _Nearby(this.screen, this.come);
+  final Size screen;
+  final VoidCallback come;
+
+  @override
+  void paint(Canvas c, Size s) {
+    final m = c.getTransform(), at = Offset(m[12], m[13]) / m[0];
+    if (((-const Offset(300, 500)) & Size(screen.width + 600, screen.height + 1000)).overlaps(at & s)) come();
+  }
+
+  @override
+  bool shouldRepaint(_Nearby o) => o.screen != screen;
+}
+
+/// Scrolling that takes taps again once it has nearly stopped. While it is fast, a tap only stops it.
+class Glide extends ScrollController {
+  @override
+  ScrollPosition createScrollPosition(ScrollPhysics physics, ScrollContext context, ScrollPosition? oldPosition) =>
+      _GlidePosition(physics: physics, context: context, initialPixels: initialScrollOffset, keepScrollOffset: keepScrollOffset, oldPosition: oldPosition, debugLabel: debugLabel);
+}
+
+class _GlidePosition extends ScrollPositionWithSingleContext {
+  _GlidePosition({required super.physics, required super.context, super.initialPixels, super.keepScrollOffset, super.oldPosition, super.debugLabel});
+
+  @override
+  double setPixels(double to) {
+    final over = super.setPixels(to);
+    if (activity case BallisticScrollActivity a) context.setIgnorePointer(a.velocity.abs() > 250);
+    return over;
+  }
+}
+
 class Poster extends StatelessWidget {
   const Poster(this.t, {super.key, required this.w, required this.h, this.cap, this.rank, this.fs = 15, this.right});
   final Title t;
@@ -762,7 +819,7 @@ class Poster extends StatelessWidget {
   final int? rank;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
+  Widget build(BuildContext context) => Near(w: w, h: h + (rank != null ? 52 : cap != null ? 50 : 30), child: SizedBox(
     width: w,
     child: Tap(
       lift: true,
@@ -801,7 +858,7 @@ class Poster extends StatelessWidget {
         ],
       ),
     ),
-  );
+  ));
 }
 
 class Wide extends StatelessWidget {
@@ -813,7 +870,7 @@ class Wide extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
+  Widget build(BuildContext context) => Near(w: w, h: h + 50, child: SizedBox(
     width: w,
     child: Tap(
       lift: true,
@@ -832,7 +889,7 @@ class Wide extends StatelessWidget {
         ],
       ),
     ),
-  );
+  ));
 }
 
 /// A titled row that scrolls sideways. Arrows only where there is a mouse.
@@ -850,7 +907,7 @@ class Shelf extends StatefulWidget {
 }
 
 class _ShelfState extends State<Shelf> {
-  final c = ScrollController();
+  final c = Glide();
 
   @override
   void dispose() {
@@ -1081,17 +1138,30 @@ Route<void> pageRoute(Widget page) {
 }
 
 /// Every full screen: dark ground, white text, Escape goes back.
-class Screen extends StatelessWidget {
+class Screen extends StatefulWidget {
   const Screen({super.key, required this.child, this.esc = true});
   final Widget child;
   final bool esc;
+  @override
+  State<Screen> createState() => _ScreenState();
+}
+
+class _ScreenState extends State<Screen> {
+  final glide = Glide();
+
+  @override
+  void dispose() {
+    glide.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: bg,
     resizeToAvoidBottomInset: true,
     body: CallbackShortcuts(
-      bindings: {if (esc) const SingleActivator(LogicalKeyboardKey.escape): () => Navigator.maybePop(context)},
-      child: Focus(autofocus: true, skipTraversal: true, child: child),
+      bindings: {if (widget.esc) const SingleActivator(LogicalKeyboardKey.escape): () => Navigator.maybePop(context)},
+      child: PrimaryScrollController(controller: glide, child: Focus(autofocus: true, skipTraversal: true, child: widget.child)),
     ),
   );
 }
