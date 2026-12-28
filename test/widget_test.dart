@@ -45,6 +45,9 @@ Future<void> start(WidgetTester t, Size s, {bool fresh = false}) async {
   app.parts.clear();
   app.found.clear();
   findSource = (_, _, {fresh = false}) async => null;
+  findVodSource = (_, _, {fresh = false}) async => null;
+  findTorrent = (_, _, _, _, _, {String? hint}) async => throw const Trouble('No torrent for this test.');
+  FakeEngine.opened.clear();
   app.videos
     ..clear()
     ..addAll({('t90761', 12): 'https://x.test/12.mp4', ('t225008', 2): 'https://x.test/2.mp4'});
@@ -139,12 +142,14 @@ class FakeAccount extends Account {
 /// Plays 45 minutes of nothing, one second at a time. A link with "bad" in it doesn't open.
 class FakeEngine extends Engine {
   static FakeEngine? last;
+  static final opened = <String>[];
   late final Timer _tick;
   List<Track?> picked = const [];
   double rate = 1;
   @override
   void open(String src, double from, {bool slow = false}) {
     last = this;
+    opened.add(src);
     if (src.contains('bad')) failed = true;
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (failed || !playing || ended) return;
@@ -624,9 +629,9 @@ void main() {
   testWidgets('a torrent asks which file, and brings the other episodes along', (t) async {
     await start(t, sizes['desktop']!);
     var closed = 0;
-    findTorrent = (src, k, ep, part, stop) async {
+    findTorrent = (src, k, ep, part, stop, {String? hint}) async {
       const files = [Part(0, 'Pack/One E14.mkv', 9), Part(1, 'Pack/Extra.mkv', 5)];
-      return Found('http://127.0.0.1:1/${partFor(files, k, ep, part).name}', files, () => closed++);
+      return Found('http://127.0.0.1:1/${partFor(files, k, ep, part, hint: hint).name}', files, () => closed++);
     };
     Future<void> wait() async {
       await t.pump();
@@ -675,9 +680,9 @@ void main() {
     await start(t, sizes['desktop']!);
     app.torrents = 'Direct';
     findSource = (title, ep, {fresh = false}) async => const SourceHit('magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567');
-    findTorrent = (src, k, ep, part, stop) async {
+    findTorrent = (src, k, ep, part, stop, {String? hint}) async {
       const files = [Part(0, 'Pack/One E14.mkv', 9), Part(1, 'Pack/Extra.mkv', 5)];
-      return Found('http://127.0.0.1:1/${partFor(files, k, ep, part).name}', files, () {});
+      return Found('http://127.0.0.1:1/${partFor(files, k, ep, part, hint: hint).name}', files, () {});
     };
     Future<void> wait() async {
       await t.pump();
@@ -691,6 +696,131 @@ void main() {
     expect(FakeEngine.last!.playing, true);
     expect(app.found[('t90761', 13)], startsWith('magnet:'));
     expect(app.videoFor('t90761', 14), startsWith('magnet:'));
+    await finish(t);
+  });
+
+  testWidgets('a movie torrent plays the file for the chosen film, not the largest', (t) async {
+    await start(t, sizes['desktop']!);
+    app.torrents = 'Direct';
+    const magnet = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567';
+    String? gotHint;
+    findSource = (title, ep, {fresh = false}) async => const SourceHit(magnet, files: {magnet: 'Dark 2024.mkv'});
+    findTorrent = (src, k, ep, part, stop, {String? hint}) async {
+      gotHint = hint;
+      const files = [Part(0, 'Pack/A Bigger Film 2020.mkv', 999), Part(1, 'Pack/Dark 2024.mkv', 400)];
+      final want = partFor(files, k, ep, part, hint: hint);
+      return Found('http://127.0.0.1:1/${want.name}', files, () {});
+    };
+    Future<void> wait() async {
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 600));
+    }
+    openPlayer(nav.currentContext!, 'm1', 0);
+    await wait();
+    expect(gotHint, 'Dark 2024.mkv');
+    expect(FakeEngine.opened.last, 'http://127.0.0.1:1/Dark 2024.mkv');
+    expect(FakeEngine.last!.playing, true);
+    await finish(t);
+  });
+
+  testWidgets('a movie torrent with no matching film asks which file instead of picking the largest', (t) async {
+    await start(t, sizes['desktop']!);
+    app.torrents = 'Direct';
+    const magnet = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567';
+    findSource = (title, ep, {fresh = false}) async => const SourceHit(magnet, files: {magnet: 'Not Here.mkv'});
+    findTorrent = (src, k, ep, part, stop, {String? hint}) async {
+      const files = [Part(0, 'Pack/a.mkv', 999), Part(1, 'Pack/b.mkv', 10)];
+      final want = partFor(files, k, ep, part, hint: hint);
+      return Found('http://127.0.0.1:1/${want.name}', files, () {});
+    };
+    Future<void> wait() async {
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 600));
+      await t.pump();
+    }
+    openPlayer(nav.currentContext!, 'm1', 0);
+    await wait();
+    expect(find.text('Which file is this movie?'), findsOneWidget);
+    expect(FakeEngine.opened, isEmpty);
+    await t.tap(find.text('b.mkv'));
+    await wait();
+    expect(FakeEngine.opened.last, 'http://127.0.0.1:1/b.mkv');
+    expect(FakeEngine.last!.playing, true);
+    await finish(t);
+  });
+
+  testWidgets('two failed torrents switch to the video sites', (t) async {
+    await start(t, sizes['desktop']!);
+    app.torrents = 'Direct';
+    final first = 'magnet:?xt=urn:btih:${'1' * 40}', second = 'magnet:?xt=urn:btih:${'2' * 40}', third = 'magnet:?xt=urn:btih:${'3' * 40}';
+    final tried = <String>[];
+    findSource = (title, ep, {fresh = false}) async => SourceHit(first, more: [second, third], thenVod: true);
+    findTorrent = (src, k, ep, part, stop, {String? hint}) async {
+      tried.add(src);
+      throw const Trouble('Nobody is sharing this torrent right now.');
+    };
+    var vod = 0;
+    findVodSource = (title, ep, {fresh = false}) async {
+      vod++;
+      return const SourceHit('https://x.test/from-vod.mp4');
+    };
+    Future<void> wait() async {
+      for (var i = 0; i < 12; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+    }
+    openPlayer(nav.currentContext!, 't90761', 13);
+    await wait();
+    expect(tried, [first, second]);
+    expect(vod, 1);
+    expect(FakeEngine.opened, ['https://x.test/from-vod.mp4']);
+    expect(FakeEngine.last!.playing, true);
+    expect(app.found[('t90761', 13)], 'https://x.test/from-vod.mp4');
+    await finish(t);
+  });
+
+  testWidgets('two streams that will not play switch to the video sites', (t) async {
+    await start(t, sizes['desktop']!);
+    findSource = (title, ep, {fresh = false}) async => const SourceHit(
+      'https://x.test/bad-one.mp4',
+      more: ['https://x.test/bad-two.mp4', 'https://x.test/bad-three.mp4'],
+      thenVod: true,
+    );
+    var vod = 0;
+    findVodSource = (title, ep, {fresh = false}) async {
+      vod++;
+      return const SourceHit('https://x.test/good-vod.mp4');
+    };
+    Future<void> wait() async {
+      for (var i = 0; i < 12; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+    }
+    openPlayer(nav.currentContext!, 't90761', 13);
+    await wait();
+    expect(FakeEngine.opened, ['https://x.test/bad-one.mp4', 'https://x.test/bad-two.mp4', 'https://x.test/good-vod.mp4']);
+    expect(vod, 1);
+    expect(FakeEngine.last!.playing, true);
+    expect(app.found[('t90761', 13)], 'https://x.test/good-vod.mp4');
+    await finish(t);
+  });
+
+  testWidgets('the failure is shown when the video sites have nothing too', (t) async {
+    await start(t, sizes['desktop']!);
+    findSource = (title, ep, {fresh = false}) async => const SourceHit(
+      'https://x.test/bad-one.mp4',
+      more: ['https://x.test/bad-two.mp4'],
+      thenVod: true,
+    );
+    Future<void> wait() async {
+      for (var i = 0; i < 12; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+    }
+    openPlayer(nav.currentContext!, 't90761', 13);
+    await wait();
+    expect(find.text('This episode won’t play right now'), findsOneWidget);
+    expect(find.text('Choose a video for this episode'), findsNothing);
     await finish(t);
   });
 
@@ -786,6 +916,22 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     await t.pump(const Duration(seconds: 1));
     expect(find.byType(Player), findsNothing);
+  });
+
+  testWidgets('pressing the bottom bar hides the buttons and keeps playing', (t) async {
+    await start(t, sizes['desktop']!);
+    openPlayer(nav.currentContext!, 't225008', 2);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    bool shown() => t.widget<IgnorePointer>(find.ancestor(of: find.byKey(const Key('bar')), matching: find.byType(IgnorePointer)).first).ignoring == false;
+    expect(shown(), true);
+    await t.tapAt(t.getCenter(find.byKey(const Key('bar'))) + const Offset(0, 25));
+    await t.pump(const Duration(milliseconds: 400));
+    expect(shown(), false);
+    expect(FakeEngine.last!.playing, true);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pump(const Duration(seconds: 1));
+    await t.pump(const Duration(seconds: 1));
   });
 
   testWidgets('player saves the place, and a guest party opens by itself', (t) async {

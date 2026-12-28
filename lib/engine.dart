@@ -27,6 +27,9 @@ abstract class Engine extends ChangeNotifier {
   int height = 0;
   bool playing = true, buffering = true, ended = false, failed = false;
 
+  /// It failed because this browser can't play what is inside, not because of the link.
+  bool needsApp = false;
+
   /// What the first and second subtitle say now.
   List<String> lines = const ['', ''];
   List<Track> subs = const [], audios = const [], pictures = const [];
@@ -255,7 +258,7 @@ class _Mpv extends Engine {
 }
 
 /// The browser's own player. It starts at 0 and knows nothing of subtitle files, so both are done here.
-/// shortcut: one picture and one sound track, hls.js picks the picture size. TorBox makes another stream for another sound.
+/// shortcut: only an MKV has its sounds and subtitles listed, hls.js picks the picture size. TorBox makes another stream for another sound.
 class _Web extends _Mpv {
   _Web() {
     _on.add(_p.stream.duration.listen((x) {
@@ -265,6 +268,56 @@ class _Web extends _Mpv {
       _set(() => pictures = [Track('1', height: height)]);
     }));
     _on.add(_p.stream.position.listen((_) => _say()));
+    // A repackaged video can also stop halfway, when its pieces no longer arrive.
+    _on.add(_p.stream.error.listen((e) => _repacked && dur > 0 && !_waits(e) ? super._fail() : null));
+  }
+
+  bool _repacked = false, _sealed = false;
+  void Function(String)? _swap;
+  void Function()? _close;
+  Timer? _limit;
+
+  @override
+  void _fail() {
+    needsApp = _sealed;
+    super._fail();
+  }
+
+  /// Browsers don't say which sounds and subtitles an MKV has, and iPhones and iPads don't open one at all.
+  Future<void> _repack(String src, VoidCallback plain) async {
+    try {
+      final x = await repack(src, _from, _heardLine).timeout(const Duration(seconds: 40));
+      if (_gone) return x?.close();
+      if (x == null || x.at.isEmpty) {
+        _sealed = x != null;
+        return plain();
+      }
+      final has = jsonDecode(x.tracks) as Map;
+      List<Track> list(String k) => [for (final y in has[k] as List) Track('${y['id']}', lang: '${y['lang']}', title: '${y['title']}', main: y['main'] == true)];
+      _swap = x.hear;
+      _close = x.close;
+      _repacked = true;
+      audios = list('audios');
+      subs = list('subs');
+      _limit = Timer(const Duration(seconds: 60), () => dur == 0 ? _fail() : null);
+      await _p.open(Media(x.at));
+    } catch (_) {
+      // Not readable from here, but the browser itself may open it.
+      if (!_gone && !_repacked) plain();
+    }
+  }
+
+  void _heardLine(int id, double from, double to, bool ass, String text) {
+    final all = _files['$id'] ??= [], x = cueOf(from, to, text, ass: ass);
+    // Going back brings the same lines again.
+    if (x != null && !all.any((y) => y.from == x.from && y.text == x.text)) all.add(x);
+  }
+
+  @override
+  void dispose() {
+    _limit?.cancel();
+    _close?.call();
+    super.dispose();
   }
 
   double _from = 0, _delay = 0;
@@ -280,7 +333,8 @@ class _Web extends _Mpv {
   @override
   void open(String src, double from, {bool slow = false}) {
     _from = from.clamp(0, 99);
-    super.open(src, from, slow: slow);
+    void plain() => super.open(src, from, slow: slow);
+    src.contains('m3u8') ? plain() : _repack(src, plain).ignore();
   }
 
   @override
@@ -306,7 +360,7 @@ class _Web extends _Mpv {
   Widget view() => IgnorePointer(child: super.view());
 
   @override
-  void pickAudio(Track? x) {}
+  void pickAudio(Track? x) => x == null ? null : _swap?.call(x.id);
   @override
   void pickPicture(Track? x) {}
 }

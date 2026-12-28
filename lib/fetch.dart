@@ -59,7 +59,6 @@ String? wrongWith(String text) {
   }
   if (kIsWeb && isTorrent(text)) {
     if (app.torrents == 'Off') return torrentsOff;
-    if (app.torrents == 'Direct') return torrentsDirectWeb;
     // TorBox in a browser takes magnet links; torrent files are added from the app.
     if (!text.startsWith('magnet:')) return torrentFileWeb;
     return null;
@@ -367,15 +366,78 @@ class Which implements Exception {
   final List<Part> files;
 }
 
+const _stopWords = {'the', 'a', 'an', 'and', 'of', 'in', 'to', 'as', 'on', 'at', 'for', 'de', 'la', 'le', 'el'};
+const _cjk = r'[\u4e00-\u9fff\uac00-\ud7af]';
+
+String _flatName(String s) => s.toLowerCase().replaceAll(RegExp('[$_cjk]+|[^a-z0-9$_cjk]'), '');
+
+List<String> _wordsOf(String s) => [for (final m in RegExp('[$_cjk]+|[a-z0-9]+').allMatches(s.toLowerCase())) m[0]!];
+
+String _withoutExt(String s) {
+  final at = s.lastIndexOf('.');
+  return at > 0 ? s.substring(0, at) : s;
+}
+
+/// Whether [file] names one of [titles], by its full name or by every meaningful word.
+bool _namesTitle(String file, Iterable<String> titles) {
+  if (file.isEmpty) return false;
+  final have = _wordsOf(file).toSet();
+  for (final raw in titles) {
+    final t = raw.trim();
+    if (t.isEmpty) continue;
+    if (RegExp(_cjk).hasMatch(t)) {
+      final a = _flatName(file), b = _flatName(t);
+      if (b.length >= 3 && a.contains(b)) return true;
+      continue;
+    }
+    final all = {..._wordsOf(t)}.toList();
+    final need = [for (final w in all) if ((w.length > 1 || RegExp(r'\d').hasMatch(w)) && !_stopWords.contains(w)) w];
+    final pick = need.isNotEmpty ? need : all;
+    if (pick.isNotEmpty && pick.every(have.contains)) return true;
+  }
+  return false;
+}
+
+/// Whether [file] is the file the add-on named in [hint], extension aside.
+bool _hinted(String file, String hint) {
+  if (hint.isEmpty) return false;
+  final h = _flatName(hint), n = _flatName(file);
+  if (h.length >= 3 && n == h) return true;
+  final hs = _flatName(_withoutExt(hint)), ns = _flatName(_withoutExt(file));
+  return hs.length >= 3 && ns == hs;
+}
+
 /// The file in a torrent to use for a movie or episode. [chosen] is one the person picked before.
-Part partFor(List<Part> all, String k, int ep, String? chosen) {
+/// [hint] is the add-on's file name for this link, which tells one film from the rest of a pack.
+Part partFor(List<Part> all, String k, int ep, String? chosen, {String? hint}) {
   final v = videosIn(all);
   if (v.isEmpty) throw const Trouble('There is no video in this torrent.');
   // By name, as TorBox and direct connections number files differently.
   final own = v.where((x) => x.name == chosen).firstOrNull;
   if (own != null) return own;
   if (v.length == 1) return v.first;
-  if (ep == 0) return v.reduce((a, b) => a.size >= b.size ? a : b);
-  final e = episodesOf(k).elementAtOrNull(ep - 1), hit = e == null ? null : numbered(v, e, titleOf(k).seasons);
-  return hit ?? (throw Which(v));
+  final t = titleOf(k), h = (hint ?? '').trim();
+  final titles = [t.name, t.orig, '${t.j['orig'] ?? ''}'];
+  if (ep > 0) {
+    // Prefer files of this show, then the episode's number; a named file is exact.
+    final named = v.where((x) => _namesTitle(x.name, titles)).toList(), pool = named.isNotEmpty ? named : v;
+    final byHint = pool.where((x) => _hinted(x.name, h)).toList();
+    if (byHint.length == 1) return byHint.first;
+    final e = episodesOf(k).elementAtOrNull(ep - 1), hit = e == null ? null : numbered(pool, e, t.seasons);
+    return hit ?? (throw Which(pool));
+  }
+  // A movie: never fall back to the largest file, which in a collection is another film.
+  // A real title match is worth more than the hint, so a wrong hint cannot override the chosen film.
+  int fit(Part x) {
+    final words = _wordsOf(x.name).toSet();
+    var n = _namesTitle(x.name, titles) ? 4 : 0;
+    if (t.year > 0 && words.contains('${t.year}')) n += 2;
+    if (_hinted(x.name, h)) n++;
+    return n;
+  }
+  final scored = [for (final x in v) (x, fit(x))], top = scored.fold<int>(0, (m, e) => e.$2 > m ? e.$2 : m);
+  if (top == 0) throw Which(v);
+  final winners = [for (final e in scored) if (e.$2 == top) e.$1];
+  if (winners.length == 1) return winners.single;
+  throw Which(winners);
 }

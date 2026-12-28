@@ -16,8 +16,8 @@ import '../torrent.dart';
 import '../ui.dart';
 import 'library.dart' show gb, usedMb;
 
-/// Browsers can't download or open torrents.
-const _sections = ['Account', 'Playback', if (!kIsWeb) 'Sources', 'Subtitles', 'Filters', if (!kIsWeb) 'Downloads', 'Language'];
+/// Browsers can't save downloads; everything else is there, torrents through TorBox.
+const _sections = ['Account', 'Playback', 'Sources', 'Subtitles', 'Filters', if (!kIsWeb) 'Downloads', 'Language'];
 const subSizes = {'Small': .8, 'Medium': 1.0, 'Large': 1.25};
 
 /// Seven sections. Everything edits in place. Phones start from the list.
@@ -533,13 +533,23 @@ class _SettingsState extends State<Settings> {
     final pref = on.contains(app.vodFirst) ? app.vodFirst : '';
     final prefName = pref.isEmpty ? 'Any' : [for (final (id, name) in vodSites) if (id == pref) name].first;
     final off = app.torrents == 'Off';
+    // A browser always plays torrents through TorBox, even if the account's setting is Direct.
+    final mode = kIsWeb && !off ? 'TorBox' : app.torrents;
     final why = switch (app.sourceOrder) {
       'Torrents' when off => 'Torrents are off, so the video sites are used. Turn on Stream torrents below.',
       'Torrents' => 'Torrents first, then the video sites.',
       'Video sites' when off => 'Only the video sites are used, because torrents are off.',
       'Video sites' => 'The video sites first, then torrents.',
+      _ when off => 'Video sites only, because torrents are off.',
       _ => 'Video sites for Chinese titles, torrents for other titles.',
     };
+    Widget warning(String text) => Padding(
+      padding: EdgeInsets.fromLTRB(f.phone ? 16 : 22, 0, f.phone ? 16 : 22, 20),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [const Ic('warn', stroke: 2, color: Color(0xffffd9a0)), const SizedBox(width: 9), Expanded(child: T(text, c: Color(0xffffd9a0), h: 1.5))],
+      ),
+    );
     Future<void> pick(BuildContext c) => choose(c, 'Preferred video site', [('Any', null), for (final (id, name) in vodSites) if (on.contains(id)) (name, null)], prefName, (v) {
       app.update(() {
         app.vodFirst = v == 'Any' ? '' : [for (final (id, name) in vodSites) if (name == v) id].firstOrNull ?? '';
@@ -558,24 +568,23 @@ class _SettingsState extends State<Settings> {
           app.found.clear();
         }, 390), stack: true),
       ], 16),
-      caption('Torrents', app.torrents),
+      caption('Torrents', mode),
       _group([
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _row(f, 'Stream torrents', 'Used for magnet links, torrent files and the torrent add-ons.', _seg(f, const ['Off', 'Direct', 'TorBox'], app.torrents, (v) {
-              app.torrents = v;
-              app.found.clear();
-            }, 300), stack: true),
-            if (app.torrents == 'Direct')
-              Padding(
-                padding: EdgeInsets.fromLTRB(f.phone ? 16 : 22, 0, f.phone ? 16 : 22, 20),
-                child: const Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [Ic('warn', stroke: 2, color: Color(0xffffd9a0)), SizedBox(width: 9), Expanded(child: T('Direct shows your internet address to others sharing the same file. TorBox keeps it hidden from them.', c: Color(0xffffd9a0), h: 1.5))],
-                ),
-              ),
-            if (app.torrents == 'TorBox')
+            _row(
+              f,
+              'Stream torrents',
+              kIsWeb ? 'Used for magnet links and the torrent add-ons.' : 'Used for magnet links, torrent files and the torrent add-ons.',
+              _seg(f, ['Off', if (!kIsWeb) 'Direct', 'TorBox'], mode, (v) {
+                app.torrents = v;
+                app.found.clear();
+              }, kIsWeb ? 220 : 300),
+              stack: true,
+            ),
+            if (!kIsWeb && app.torrents == 'Direct') warning('Direct shows your internet address to others sharing the same file. TorBox keeps it hidden from them.'),
+            if (mode == 'TorBox')
               edit == 'key'
                   ? _form(f, 'Add your TorBox key', [_in('Key', a, hide: true, focus: true)], busy ? 'Checking…' : 'Save')
                   : app.torboxKey.isNotEmpty

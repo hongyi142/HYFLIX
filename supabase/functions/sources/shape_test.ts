@@ -102,6 +102,11 @@ test("reads torrent streams from Stremio add-ons", () => {
   ] }, "Meteor");
   same([meteor[0].quality, meteor[0].seeders, meteor[0].size, meteor[0].title.startsWith("📄")], ["4K", 3, "74.35 GiB", true]);
 
+  const torrentsdb = torrentsIn({ streams: [
+    { name: "TorrentsDB\n2160p", title: "Interstellar [2014 UHD BDRip 2160p HDR10]\n👤 256 💾 41.40 GB ⚙️ knaben", infoHash: "f".repeat(40), fileIdx: 0, behaviorHints: { filename: "Interstellar.2014.2160p.UHD.BDRip.HDR.x265.DD+5.1-VoX.mkv" } },
+  ] }, "TorrentsDB");
+  same([torrentsdb[0].quality, torrentsdb[0].seeders, torrentsdb[0].size, torrentsdb[0].source], ["4K", 256, "41.40 GB", "TorrentsDB"]);
+
   // Repeat hashes collapse to the best shared copy, and 4K comes before 1080p.
   const other = torrentsIn({ streams: [
     { title: "Interstellar 2160p\n👤 10", infoHash: "b".repeat(40) },
@@ -116,4 +121,29 @@ test("reads torrent streams from Stremio add-ons", () => {
     ["eeee", "1080p", 10],
     ["cccc", "720p", 900],
   ]);
+});
+
+test("a film collection pack stays behind a single film and names the wanted file", () => {
+  const pack = "a".repeat(40), single = "b".repeat(40);
+  const rows = torrentsIn({ streams: [
+    { name: "Torrentio\n4k", title: "Barbie as Rapunzel 2002 Swan Lake 2003 The Nutcracker 2001 The Princess and the Pauper 2004\n👤 13", infoHash: pack, fileIdx: 83, behaviorHints: { filename: "Barbie as Rapunzel 2002.Title3_1.mkv" } },
+    { name: "Torrentio\n4k", title: "Barbie as Rapunzel 2002 Swan Lake 2003 The Nutcracker 2001 The Princess and the Pauper 2004\n👤 4", infoHash: pack, fileIdx: 84, behaviorHints: { filename: "Barbie in The Nutcracker 2001.Title1_834804230.mkv" } },
+    { name: "Torrentio\n1080p", title: "Barbie in the Nutcracker 2001 1080p WEBRip\n👤 132 💾 1.47 GB", infoHash: single, fileIdx: 0, behaviorHints: { filename: "Barbie.In.The.Nutcracker.2001.1080p.WEBRip.mp4" } },
+  ] }, "Torrentio");
+
+  const ranked = rankTorrents(rows, ["Barbie in the Nutcracker", "芭比与胡桃夹子的梦幻之旅"], true, 2001);
+  same(ranked.map((s) => [s.infoHash.slice(0, 4), s.filename]), [
+    ["bbbb", "Barbie.In.The.Nutcracker.2001.1080p.WEBRip.mp4"],
+    ["aaaa", "Barbie in The Nutcracker 2001.Title1_834804230.mkv"],
+  ]);
+
+  // With no film hint yet (Chinese UI title only), the pack copy still resolves by its own English name.
+  const mermaidia = torrentsIn({ streams: [
+    { name: "Torrentio\n4k", title: "Barbie Fairytopia 2004 Mermaidia 2006 Magic of the Rainbow 2006 4K 2160p\n👤 2", infoHash: "c".repeat(40), fileIdx: 172, behaviorHints: { filename: "Barbie Fairytopia 2004.Title3_1.mkv" } },
+    { name: "Torrentio\n4k", title: "Barbie Fairytopia 2004 Mermaidia 2006 Magic of the Rainbow 2006 4K 2160p\n👤 2", infoHash: "c".repeat(40), fileIdx: 173, behaviorHints: { filename: "Barbie Fairytopia Mermaidia 2006.Title4_1.mkv" } },
+  ] }, "Torrentio");
+  same(rankTorrents(mermaidia, ["Barbie Fairytopia: Mermaidia"], true, 2006).map((s) => s.filename), ["Barbie Fairytopia Mermaidia 2006.Title4_1.mkv"]);
+
+  // Without the movie flag the old quality-first order is unchanged.
+  same(rankTorrents(rows).map((s) => s.infoHash.slice(0, 4)), ["aaaa", "bbbb"]);
 });

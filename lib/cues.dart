@@ -12,6 +12,16 @@ double _secs(Match m) => int.parse(m[1] ?? '0') * 3600 + int.parse(m[2]!) * 60 +
 
 String _plain(String s) => s.replaceAll(RegExp(r'\{[^}]*\}|</?[a-zA-Z][^>]*>'), '').replaceAll('&nbsp;', ' ').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&').trim();
 
+/// One line as it is stored in a video. In ass it comes after eight other things.
+Cue? cueOf(double from, double to, String text, {bool ass = false}) {
+  if (ass) {
+    if (RegExp(r'\{[^}]*\\p[1-9]').hasMatch(text)) return null;
+    text = text.split(',').skip(8).join(',').replaceAll(RegExp(r'\\[Nn]'), '\n').replaceAll(r'\h', ' ');
+  }
+  final t = _plain(text.replaceAll('\r', ''));
+  return t.isEmpty ? null : Cue(from, to, t);
+}
+
 /// Takes srt, vtt and ass. Gives every line with when it shows, in order.
 List<Cue> cuesIn(String file) {
   final out = <Cue>[], lines = file.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n');

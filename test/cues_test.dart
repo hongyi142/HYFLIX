@@ -13,4 +13,10 @@ void main() {
     const all = [Cue(1, 2, 'a'), Cue(1.5, 3, 'b')];
     expect([for (final t in [0.9, 1.0, 1.5, 2.0, 3.0]) cueAt(all, t)], ['', 'a', 'a\nb', 'b', '']);
   });
+
+  test('reads a line stored in a video', () {
+    expect(cueOf(1, 2, '<i>Hi</i>, you')!.text, 'Hi, you');
+    expect(cueOf(1, 2, r'0,0,Default,,0,0,0,,{\an8}One, two\Nthree', ass: true)!.text, 'One, two\nthree');
+    expect(cueOf(1, 2, r'0,0,Default,,0,0,0,,{\p1}m 0 0 l 9 9', ass: true), isNull);
+  });
 }
