@@ -157,7 +157,7 @@ class _PartyHubState extends State<PartyHub> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(listenable: app, builder: (context, _) => _hub(context));
+  Widget build(BuildContext context) => Live(_hub);
 
   Widget _hub(BuildContext context) {
     final f = Fit(context), p = f.phone, x = p ? 20.0 : f.desk ? 96.0 : 48.0;

@@ -64,9 +64,9 @@ class _SearchState extends State<Search> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([app, q]),
-    builder: (context, _) {
+  Widget build(BuildContext context) => Live(
+    also: q,
+    (context) {
       final f = Fit(context);
       return Stack(
         fit: StackFit.expand,

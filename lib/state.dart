@@ -506,10 +506,21 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void go(Section s) => update(() {
+  /// Counts what changed, apart from the section on screen. See [Live].
+  int version = 0;
+
+  @override
+  void notifyListeners() {
+    version++;
+    super.notifyListeners();
+  }
+
+  void go(Section s) {
     section = s;
     hideTabs = false;
-  });
+    // The pages show the same as before, so they needn't be built again.
+    super.notifyListeners();
+  }
 
   /// [fresh] is a brand new account with nothing watched or saved.
   void signIn({bool fresh = false, String? name, String? email}) {

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show TapGestureRecognizer;
 import 'package:flutter/material.dart' hide Title;
 import 'package:flutter/services.dart';
 import 'data.dart';
@@ -291,13 +292,22 @@ class _TapState extends State<Tap> {
                 }
               : null,
           onPointerMove: (e) {
-            if (down && (e.position - from!).distance > 12) _down(false);
+            if (down && (e.position - from!).distance > 40) _down(false);
           },
           onPointerUp: (_) => _down(false),
           onPointerCancel: (_) => _down(false),
-          child: GestureDetector(
+          child: RawGestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: widget.onTap,
+            // A finger may slide this far, as on an iPhone. Scrolling still wins where the page scrolls.
+            gestures: {
+              if (live)
+                TapGestureRecognizer: GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
+                  () => TapGestureRecognizer(preAcceptSlopTolerance: 40, postAcceptSlopTolerance: 40),
+                  (r) => r
+                    ..onTap = widget.onTap
+                    ..onTapCancel = () => _down(false),
+                ),
+            },
             child: AnimatedScale(
               scale: scale,
               duration: Duration(milliseconds: down ? 90 : 300),
@@ -327,8 +337,66 @@ class _Ring extends CustomPainter {
   bool shouldRepaint(_Ring o) => o.r != r || o.h != h;
 }
 
-/// Safari on iPhones and iPads stutters when it blurs moving artwork, so glass there is only tinted. Chrome on them is Safari too.
-final bool _tinted = kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+/// Builds again when something in the app changes, but not while its page is out of sight:
+/// then it waits until it shows, and only if something did change.
+class Live extends StatefulWidget {
+  const Live(this.builder, {super.key, this.also});
+  final WidgetBuilder builder;
+  final Listenable? also;
+  @override
+  State<Live> createState() => _LiveState();
+}
+
+class _LiveState extends State<Live> {
+  Widget? made;
+  int version = -1;
+  bool shows = true;
+
+  @override
+  void initState() {
+    super.initState();
+    app.addListener(_app);
+    widget.also?.addListener(_also);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    shows = TickerMode.valuesOf(context).enabled;
+  }
+
+  @override
+  void didUpdateWidget(Live was) {
+    super.didUpdateWidget(was);
+    was.also?.removeListener(_also);
+    widget.also?.addListener(_also);
+    made = null;
+  }
+
+  @override
+  void dispose() {
+    app.removeListener(_app);
+    widget.also?.removeListener(_also);
+    super.dispose();
+  }
+
+  void _app() {
+    if (version != app.version) _also();
+  }
+
+  void _also() {
+    made = null;
+    if (shows) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Handing back the same widget keeps Flutter from building the page again.
+    if (made != null) return made!;
+    version = app.version;
+    return made = Builder(builder: widget.builder);
+  }
+}
 
 /// Floating glass. [heavy] is for panels and notices with text on them.
 /// Turns solid when the system asks for high contrast.
@@ -342,11 +410,9 @@ class Glass extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final solid = MediaQuery.highContrastOf(context);
-    final glass = tint ?? (heavy ? const Color(0xe61a1a1f) : const Color(0x941c1c20));
-    final fill = _tinted ? Color.alphaBlend(glass, const Color(0xf0141418)) : glass;
     final body = DecoratedBox(
       decoration: BoxDecoration(
-        color: solid ? const Color(0xff1c1c20) : fill,
+        color: solid ? const Color(0xff1c1c20) : tint ?? (heavy ? const Color(0xe61a1a1f) : const Color(0x941c1c20)),
         borderRadius: BorderRadius.circular(r),
         border: Border.all(color: wash(solid ? .5 : .13)),
       ),
@@ -356,7 +422,7 @@ class Glass extends StatelessWidget {
       painter: _Under(r, BoxShadow(color: Color.fromRGBO(0, 0, 0, heavy ? .5 : .32), blurRadius: heavy ? 60 : 34, offset: Offset(0, heavy ? 24 : 12))),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(r),
-        child: solid || _tinted ? body : BackdropFilter(filter: ImageFilter.blur(sigmaX: heavy ? 18 : 14, sigmaY: heavy ? 18 : 14), child: body),
+        child: solid ? body : BackdropFilter(filter: ImageFilter.blur(sigmaX: heavy ? 18 : 14, sigmaY: heavy ? 18 : 14), child: body),
       ),
     );
   }

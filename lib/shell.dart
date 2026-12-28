@@ -31,7 +31,9 @@ class _ShellState extends State<Shell> {
     listenable: app,
     builder: (context, _) {
       final f = Fit(context), s = app.section;
-      seen.add(s);
+      if (seen.isEmpty) seen.add(s);
+      // The button lights up first. Building a new page can take a moment on a phone.
+      if (!seen.contains(s)) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? setState(() => seen.add(s)) : null);
       return CallbackShortcuts(
         bindings: {const SingleActivator(LogicalKeyboardKey.escape): () => app.stepBack[app.section]?.call()},
         child: PopScope(
