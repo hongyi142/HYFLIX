@@ -327,6 +327,9 @@ class _Ring extends CustomPainter {
   bool shouldRepaint(_Ring o) => o.r != r || o.h != h;
 }
 
+/// Safari on iPhones and iPads stutters when it blurs moving artwork, so glass there is only tinted. Chrome on them is Safari too.
+final bool _tinted = kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
 /// Floating glass. [heavy] is for panels and notices with text on them.
 /// Turns solid when the system asks for high contrast.
 class Glass extends StatelessWidget {
@@ -339,7 +342,8 @@ class Glass extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final solid = MediaQuery.highContrastOf(context);
-    final fill = tint ?? (heavy ? const Color(0xe61a1a1f) : const Color(0x941c1c20));
+    final glass = tint ?? (heavy ? const Color(0xe61a1a1f) : const Color(0x941c1c20));
+    final fill = _tinted ? Color.alphaBlend(glass, const Color(0xf0141418)) : glass;
     final body = DecoratedBox(
       decoration: BoxDecoration(
         color: solid ? const Color(0xff1c1c20) : fill,
@@ -352,7 +356,7 @@ class Glass extends StatelessWidget {
       painter: _Under(r, BoxShadow(color: Color.fromRGBO(0, 0, 0, heavy ? .5 : .32), blurRadius: heavy ? 60 : 34, offset: Offset(0, heavy ? 24 : 12))),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(r),
-        child: solid ? body : BackdropFilter(filter: ImageFilter.blur(sigmaX: heavy ? 18 : 14, sigmaY: heavy ? 18 : 14), child: body),
+        child: solid || _tinted ? body : BackdropFilter(filter: ImageFilter.blur(sigmaX: heavy ? 18 : 14, sigmaY: heavy ? 18 : 14), child: body),
       ),
     );
   }
