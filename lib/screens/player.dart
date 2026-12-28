@@ -391,6 +391,7 @@ class _PlayerState extends State<Player> {
   void _moved() {
     if (!mounted) return;
     _sync();
+    captions(_words);
     // In a browser, a video that has played keeps its place and offers to try again.
     if (engine!.failed && _auto && _canFailover && !(kIsWeb && _watched > 0) && !identical(_leaving, engine)) {
       final e = engine!;
@@ -795,7 +796,17 @@ class _PlayerState extends State<Player> {
     full = !full;
     poke();
     await fillScreen(full);
+    if (!full || !mounted) return;
+    // Android's browser only turns the screen while it is full.
+    if (kIsWeb) _turn();
+    captions(_words);
   }
+
+  /// Apps on phones and TVs always fill the screen.
+  bool get _fills => (isDesktopOs || kIsWeb) && canFill;
+
+  /// The subtitles on screen now.
+  String get _words => off || adjust || app.sub == 'Off' && _handIn == null ? '' : [for (final l in engine!.lines) if (l.trim().isNotEmpty) l.trim()].join('\n');
 
   // ---------- Cover box
 
@@ -913,7 +924,7 @@ class _PlayerState extends State<Player> {
       act(() => mute = !mute);
     } else if (k == LogicalKeyboardKey.keyC && press) {
       open(_Menu.subs);
-    } else if (k == LogicalKeyboardKey.keyF && press && isDesktopOs) {
+    } else if (k == LogicalKeyboardKey.keyF && press && _fills) {
       fullScreen();
     } else if (k == LogicalKeyboardKey.escape && press) {
       if (menu != _Menu.none) {
@@ -1169,7 +1180,7 @@ class _PlayerState extends State<Player> {
             const Spacer(),
             _label('cc', 'Subtitles', _Menu.subs, words: w > 600),
             _label('tune', 'Quality', _Menu.tune, words: w > 600),
-            if (isDesktopOs && canFill) _icon('full', full ? 'Leave full screen' : 'Full screen', fullScreen, z: 24),
+            if (_fills) _icon('full', full ? 'Leave full screen' : 'Full screen', fullScreen, z: 24),
           ],
         ),
       ),
@@ -1179,15 +1190,15 @@ class _PlayerState extends State<Player> {
   Widget _bottomSmall() => Column(
     children: [
       _scrub(z: 14),
-      Row(mainAxisAlignment: MainAxisAlignment.center, spacing: 12, children: [_label('cc', 'Subtitles', _Menu.subs), _label('tune', 'Quality', _Menu.tune)]),
+      Row(mainAxisAlignment: MainAxisAlignment.center, spacing: 12, children: [_label('cc', 'Subtitles', _Menu.subs), _label('tune', 'Quality', _Menu.tune), if (_fills) _icon('full', full ? 'Leave full screen' : 'Full screen', fullScreen, s: 44, z: 22)]),
     ],
   );
 
   // Subtitles
 
   Widget _subtitles(bool small, bool up, double h, Rect cover, {bool low = false}) {
-    final lines = [for (final l in engine!.lines) if (l.trim().isNotEmpty) l.trim()];
-    if (adjust || app.sub == 'Off' && _handIn == null || lines.isEmpty) return const SizedBox();
+    final words = _words;
+    if (words.isEmpty) return const SizedBox();
     final z = (low ? 14 : small ? 19 : 28) * subSizes[app.subSize]! / zoom, inBox = box.on && !up;
     return AnimatedPositioned(
       duration: ms(context, 250),
@@ -1204,7 +1215,7 @@ class _PlayerState extends State<Player> {
             child: Container(
               padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
               decoration: BoxDecoration(color: Color.fromRGBO(0, 0, 0, app.subShade ? .72 : 0), borderRadius: BorderRadius.circular(10)),
-              child: Text(lines.join('\n'), textAlign: TextAlign.center, style: subStyle(z)),
+              child: Text(words, textAlign: TextAlign.center, style: subStyle(z)),
             ),
           ),
         ),

@@ -260,6 +260,8 @@ void main() {
     api.ask = (_) async => throw 'offline';
     api.reset();
     app.go(Section.shows);
+    // A new page comes a frame after its button lights up.
+    await t.pump();
     await t.pump(const Duration(seconds: 1));
     await t.pump(const Duration(seconds: 1));
     expect(find.text('Can’t load titles').hitTestable(), findsOneWidget);
@@ -541,6 +543,7 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     expect(find.text('Popular Right Now'), findsOneWidget);
     app.go(Section.library);
+    await t.pump();
     await t.pump(const Duration(seconds: 1));
     expect(find.text('Your library starts here'), findsOneWidget);
     await finish(t);
@@ -949,6 +952,7 @@ void main() {
     expect(app.hist.first.p, greaterThan(was));
 
     app.go(Section.party);
+    await t.pump();
     await t.pump();
     await t.enterText(find.byType(TextField).first, 'https://x.test/km7x4qpr');
     await t.tap(find.text('Join'));
