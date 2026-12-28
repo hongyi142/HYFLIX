@@ -383,7 +383,8 @@ class _PlayerState extends State<Player> {
   void _moved() {
     if (!mounted) return;
     _sync();
-    if (engine!.failed && _auto && _canFailover && !identical(_leaving, engine)) {
+    // In a browser, a video that has played keeps its place and offers to try again.
+    if (engine!.failed && _auto && _canFailover && !(kIsWeb && _watched > 0) && !identical(_leaving, engine)) {
       final e = engine!;
       _leaving = e;
       return scheduleMicrotask(() {

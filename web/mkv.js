@@ -39,6 +39,8 @@ async function reach(url) {
   async function fill(x, end) {
     for (let tries = 0; x.got < end; ) {
       if (closed) throw new Error("Closed");
+      // A connection can go quiet without failing, and everything after it would wait.
+      const quiet = setTimeout(() => x.stop.abort(), 15000);
       try {
         if (!x.from) {
           x.stop = new AbortController();
@@ -61,6 +63,8 @@ async function reach(url) {
         x.from = null;
         if (closed || tries === 4) throw e;
         await wait(500 * 2 ** tries++);
+      } finally {
+        clearTimeout(quiet);
       }
     }
   }
@@ -347,7 +351,7 @@ async function feed(mb, el, media, { video, chosen, plain, length, at, inner, te
   if (at > 1) el.currentTime = at;
   const pictures = new mb.EncodedPacketSink(video);
   // Each jump starts a new run. An older one stops at its next step.
-  let setup, run = 0, from = 0, upTo = 0, closed = false, wake = () => {};
+  let setup, run = 0, from = 0, upTo = 0, closed = false, wake = () => {}, finding = Promise.resolve(), played = false, fails = 0, failedAt = 0;
   const live = (n) => !closed && n === run;
   const has = (t) => {
     for (let i = 0; i < buffer.buffered.length; i++) if (t >= buffer.buffered.start(i) - 0.1 && t < buffer.buffered.end(i) - 0.1) return true;
@@ -381,12 +385,15 @@ async function feed(mb, el, media, { video, chosen, plain, length, at, inner, te
     if (el.currentTime < start && start - el.currentTime < 1) el.currentTime = start + 0.01;
   }
 
+  // Each look downloads a few megabytes and can't be stopped. One at a time, so quick jumps don't pile up: those passed by are left out.
+  const find = (n, t) => (finding = finding.catch(() => {}).then(async () => (live(n) ? (await pictures.getKeyPacket(t)) ?? (await pictures.getFirstKeyPacket()) : null)));
+
   async function play(n, t) {
     await settled();
     if (!live(n)) return;
     if (media.readyState === "open") buffer.abort();
     await drop(0, Infinity);
-    let p = (await pictures.getKeyPacket(t)) ?? (await pictures.getFirstKeyPacket());
+    let p = await find(n, t);
     if (!p || !live(n)) return;
     from = Math.min(from, p.timestamp);
     const audio = chosen.sound?.track, sounds = audio && new mb.EncodedPacketSink(audio), lines = inner.lines(p.timestamp, tell);
@@ -404,6 +411,7 @@ async function feed(mb, el, media, { video, chosen, plain, length, at, inner, te
       for (; s && s.timestamp < end && live(n); s = await sounds.getNextPacket(s)) if (s.timestamp >= 0) hear.push({ p: s, at: s.timestamp });
       if (!live(n) || !(see.length || hear.length)) return;
       await push(n, fragment(++number, setup.scales, [{ list: see, end }, { list: hear }]));
+      played = true;
       see = [];
       long = 1;
       await lines();
@@ -444,6 +452,15 @@ async function feed(mb, el, media, { video, chosen, plain, length, at, inner, te
     play(n, t).catch(async (e) => {
       if (!live(n)) return;
       console.warn("mkv", e);
+      // Once it has played, a lost connection is no reason to give up: stay here and ask again, for about a minute.
+      if (Math.abs(el.currentTime - failedAt) > 5) fails = 0;
+      failedAt = el.currentTime;
+      if (played && !el.error && e.name !== "InputDisposedError" && fails++ < 6) {
+        do await wait(1000);
+        while (live(n) && has(el.currentTime + 1));
+        if (live(n)) start(el.currentTime);
+        return;
+      }
       await settled();
       // Reported by the video element, so the player says it.
       if (live(n) && media.readyState === "open") media.endOfStream(media.readyState === "open" && el.readyState > 0 ? "network" : "decode");
