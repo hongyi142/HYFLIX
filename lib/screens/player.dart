@@ -1059,6 +1059,8 @@ class _PlayerState extends State<Player> {
                         onTapUp: (d) {
                           keys.requestFocus();
                           if (menu != _Menu.none) return act(() => menu = _Menu.none);
+                          // A finger here most likely just missed a button.
+                          if (d.kind != PointerDeviceKind.mouse) return poke();
                           _hide?.cancel();
                           _hidAt = d.globalPosition;
                           hide();

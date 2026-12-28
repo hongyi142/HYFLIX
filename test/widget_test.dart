@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -921,14 +922,18 @@ void main() {
     expect(find.byType(Player), findsNothing);
   });
 
-  testWidgets('pressing the bottom bar hides the buttons and keeps playing', (t) async {
+  testWidgets('clicking the bottom bar hides the buttons, a finger keeps them, and the video plays on', (t) async {
     await start(t, sizes['desktop']!);
     openPlayer(nav.currentContext!, 't225008', 2);
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     bool shown() => t.widget<IgnorePointer>(find.ancestor(of: find.byKey(const Key('bar')), matching: find.byType(IgnorePointer)).first).ignoring == false;
     expect(shown(), true);
-    await t.tapAt(t.getCenter(find.byKey(const Key('bar'))) + const Offset(0, 25));
+    final gap = t.getCenter(find.byKey(const Key('bar'))) + const Offset(0, 25);
+    await t.tapAt(gap);
+    await t.pump(const Duration(milliseconds: 400));
+    expect(shown(), true);
+    await t.tapAt(gap, kind: PointerDeviceKind.mouse);
     await t.pump(const Duration(milliseconds: 400));
     expect(shown(), false);
     expect(FakeEngine.last!.playing, true);
