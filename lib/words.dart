@@ -110,6 +110,7 @@ const words = {
   'Torrents are off, so the video sites are used. Turn on Stream torrents below.': '种子功能已关闭，将使用视频网站。可在下方开启“播放种子”。',
   'The video sites first, then torrents.': '先用视频网站，没有再用种子。',
   'Only the video sites are used, because torrents are off.': '种子功能已关闭，只会使用视频网站。',
+  'Video sites only, because torrents are off.': '种子功能已关闭，这里只使用视频网站。',
   'Used for magnet links, torrent files and the torrent add-ons.': '用于磁力链接、种子文件和内置种子源。',
   'Used for magnet links.': '用于磁力链接。',
   'Used for magnet links and the torrent add-ons.': '用于磁力链接和内置种子源。',

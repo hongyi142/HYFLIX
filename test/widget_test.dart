@@ -45,6 +45,9 @@ Future<void> start(WidgetTester t, Size s, {bool fresh = false}) async {
   app.parts.clear();
   app.found.clear();
   findSource = (_, _, {fresh = false}) async => null;
+  findVodSource = (_, _, {fresh = false}) async => null;
+  findTorrent = (_, _, _, _, _) async => throw const Trouble('No torrent for this test.');
+  FakeEngine.opened.clear();
   app.videos
     ..clear()
     ..addAll({('t90761', 12): 'https://x.test/12.mp4', ('t225008', 2): 'https://x.test/2.mp4'});
@@ -139,12 +142,14 @@ class FakeAccount extends Account {
 /// Plays 45 minutes of nothing, one second at a time. A link with "bad" in it doesn't open.
 class FakeEngine extends Engine {
   static FakeEngine? last;
+  static final opened = <String>[];
   late final Timer _tick;
   List<Track?> picked = const [];
   double rate = 1;
   @override
   void open(String src, double from, {bool slow = false}) {
     last = this;
+    opened.add(src);
     if (src.contains('bad')) failed = true;
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (failed || !playing || ended) return;
@@ -691,6 +696,81 @@ void main() {
     expect(FakeEngine.last!.playing, true);
     expect(app.found[('t90761', 13)], startsWith('magnet:'));
     expect(app.videoFor('t90761', 14), startsWith('magnet:'));
+    await finish(t);
+  });
+
+  testWidgets('two failed torrents switch to the video sites', (t) async {
+    await start(t, sizes['desktop']!);
+    app.torrents = 'Direct';
+    final first = 'magnet:?xt=urn:btih:${'1' * 40}', second = 'magnet:?xt=urn:btih:${'2' * 40}', third = 'magnet:?xt=urn:btih:${'3' * 40}';
+    final tried = <String>[];
+    findSource = (title, ep, {fresh = false}) async => SourceHit(first, more: [second, third], thenVod: true);
+    findTorrent = (src, k, ep, part, stop) async {
+      tried.add(src);
+      throw const Trouble('Nobody is sharing this torrent right now.');
+    };
+    var vod = 0;
+    findVodSource = (title, ep, {fresh = false}) async {
+      vod++;
+      return const SourceHit('https://x.test/from-vod.mp4');
+    };
+    Future<void> wait() async {
+      for (var i = 0; i < 12; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+    }
+    openPlayer(nav.currentContext!, 't90761', 13);
+    await wait();
+    expect(tried, [first, second]);
+    expect(vod, 1);
+    expect(FakeEngine.opened, ['https://x.test/from-vod.mp4']);
+    expect(FakeEngine.last!.playing, true);
+    expect(app.found[('t90761', 13)], 'https://x.test/from-vod.mp4');
+    await finish(t);
+  });
+
+  testWidgets('two streams that will not play switch to the video sites', (t) async {
+    await start(t, sizes['desktop']!);
+    findSource = (title, ep, {fresh = false}) async => const SourceHit(
+      'https://x.test/bad-one.mp4',
+      more: ['https://x.test/bad-two.mp4', 'https://x.test/bad-three.mp4'],
+      thenVod: true,
+    );
+    var vod = 0;
+    findVodSource = (title, ep, {fresh = false}) async {
+      vod++;
+      return const SourceHit('https://x.test/good-vod.mp4');
+    };
+    Future<void> wait() async {
+      for (var i = 0; i < 12; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+    }
+    openPlayer(nav.currentContext!, 't90761', 13);
+    await wait();
+    expect(FakeEngine.opened, ['https://x.test/bad-one.mp4', 'https://x.test/bad-two.mp4', 'https://x.test/good-vod.mp4']);
+    expect(vod, 1);
+    expect(FakeEngine.last!.playing, true);
+    expect(app.found[('t90761', 13)], 'https://x.test/good-vod.mp4');
+    await finish(t);
+  });
+
+  testWidgets('the failure is shown when the video sites have nothing too', (t) async {
+    await start(t, sizes['desktop']!);
+    findSource = (title, ep, {fresh = false}) async => const SourceHit(
+      'https://x.test/bad-one.mp4',
+      more: ['https://x.test/bad-two.mp4'],
+      thenVod: true,
+    );
+    Future<void> wait() async {
+      for (var i = 0; i < 12; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+    }
+    openPlayer(nav.currentContext!, 't90761', 13);
+    await wait();
+    expect(find.text('This episode won’t play right now'), findsOneWidget);
+    expect(find.text('Choose a video for this episode'), findsNothing);
     await finish(t);
   });
 

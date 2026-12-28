@@ -102,6 +102,11 @@ test("reads torrent streams from Stremio add-ons", () => {
   ] }, "Meteor");
   same([meteor[0].quality, meteor[0].seeders, meteor[0].size, meteor[0].title.startsWith("📄")], ["4K", 3, "74.35 GiB", true]);
 
+  const torrentsdb = torrentsIn({ streams: [
+    { name: "TorrentsDB\n2160p", title: "Interstellar [2014 UHD BDRip 2160p HDR10]\n👤 256 💾 41.40 GB ⚙️ knaben", infoHash: "f".repeat(40), fileIdx: 0, behaviorHints: { filename: "Interstellar.2014.2160p.UHD.BDRip.HDR.x265.DD+5.1-VoX.mkv" } },
+  ] }, "TorrentsDB");
+  same([torrentsdb[0].quality, torrentsdb[0].seeders, torrentsdb[0].size, torrentsdb[0].source], ["4K", 256, "41.40 GB", "TorrentsDB"]);
+
   // Repeat hashes collapse to the best shared copy, and 4K comes before 1080p.
   const other = torrentsIn({ streams: [
     { title: "Interstellar 2160p\n👤 10", infoHash: "b".repeat(40) },

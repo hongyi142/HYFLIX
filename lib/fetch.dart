@@ -59,7 +59,6 @@ String? wrongWith(String text) {
   }
   if (kIsWeb && isTorrent(text)) {
     if (app.torrents == 'Off') return torrentsOff;
-    if (app.torrents == 'Direct') return torrentsDirectWeb;
     // TorBox in a browser takes magnet links; torrent files are added from the app.
     if (!text.startsWith('magnet:')) return torrentFileWeb;
     return null;

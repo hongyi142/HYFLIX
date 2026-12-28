@@ -120,6 +120,26 @@ class _PlayerState extends State<Player> {
   /// The video being played was found by the built-in sources.
   bool _auto = false;
 
+  /// Links still to try if the current one fails, and whether the video sites come last.
+  final _more = <String>[];
+  bool _thenVod = false, _vodTried = false, _freshSource = false;
+  int _tries = 0;
+  String _why = '';
+  bool _gaveUp = false;
+  Engine? _leaving;
+
+  bool get _canFailover => (_more.isNotEmpty && _tries < maxSourceTries) || (_thenVod && !_vodTried);
+
+  void _resetFlow() {
+    _more.clear();
+    _thenVod = false;
+    _vodTried = false;
+    _tries = 0;
+    _why = '';
+    _gaveUp = false;
+    _leaving = null;
+  }
+
   /// Bumped whenever a lookup is left behind, so late answers are ignored.
   int _gen = 0;
 
@@ -130,7 +150,7 @@ class _PlayerState extends State<Player> {
   double get dur => engine != null && engine!.dur > 0 ? engine!.dur : minutesOf(widget.k, ep) * 60;
   double get t => engine != null && engine!.dur > 0 ? engine!.t.clamp(0, dur) : _from / 100 * dur;
   bool get playing => engine?.playing ?? false;
-  bool get failed => trouble.isNotEmpty || (engine?.failed ?? false);
+  bool get failed => trouble.isNotEmpty || _gaveUp || (engine?.failed ?? false);
 
   /// Nothing to control: no video chosen, or it didn't open.
   bool get off => engine == null || failed;
@@ -173,6 +193,7 @@ class _PlayerState extends State<Player> {
     _from = w == null || w.done ? 0 : w.p;
     next = true;
     _anew = false;
+    _resetFlow();
     _load();
   }
 
@@ -183,13 +204,13 @@ class _PlayerState extends State<Player> {
     _catchUp = 0;
     _over = false;
     offset = 0;
-    if (video case final v? when kIsWeb && isTorrent(v) && app.torrents != 'TorBox') {
-      // A browser can only play torrents through TorBox.
-      trouble = app.torrents == 'Direct' ? torrentsDirectWeb : torrentsOff;
+    if (video case final v? when kIsWeb && isTorrent(v) && app.torrents == 'Off') {
+      // A browser can only play torrents through TorBox, so they have to be on.
+      trouble = torrentsOff;
     } else if (video case final v?) {
       _auto = app.found.containsKey((widget.k, ep));
       isTorrent(v) ? _find(v).ignore() : _start(v);
-    } else if (find && !_anew && !kIsWeb) {
+    } else if (find && !_anew) {
       _lookup(fresh: fresh);
     }
   }
@@ -197,23 +218,98 @@ class _PlayerState extends State<Player> {
   /// Asks the built-in sources for this video, then plays what they find.
   void _lookup({bool fresh = false}) {
     final gen = ++_gen, n = ep;
+    _resetFlow();
+    _freshSource = fresh;
     searching = true;
     findSource(title, n, fresh: fresh).then<void>((hit) {
       if (!mounted || gen != _gen) return;
       if (hit == null) return setState(() => searching = false);
-      app.found[(widget.k, n)] = hit.src;
+      searching = false;
       _auto = true;
-      if (isTorrent(hit.src)) _find(hit.src).ignore();
-      setState(() {
-        searching = false;
-        if (!isTorrent(hit.src)) _start(hit.src, slow: true);
-      });
+      _startFlow([hit.src, ...hit.more], hit.thenVod);
     }, onError: (_) {
       if (mounted && gen == _gen) setState(() => searching = false);
     });
   }
 
+  /// Starts with [links] in order; after [thenVod] says to, the video sites come next.
+  void _startFlow(List<String> links, bool thenVod) {
+    _more
+      ..clear()
+      ..addAll(links);
+    _thenVod = thenVod;
+    _vodTried = false;
+    _tries = 0;
+    _why = '';
+    _nextLink();
+  }
+
+  /// Tries the next torrent link, or goes to the video sites after two tries.
+  void _nextLink() {
+    if (_more.isNotEmpty && _tries < maxSourceTries) {
+      final src = _more.removeAt(0);
+      _tries++;
+      _why = '';
+      _auto = true;
+      trouble = '';
+      which = null;
+      app.found[(widget.k, ep)] = src;
+      if (isTorrent(src)) {
+        _find(src).ignore();
+      } else {
+        _start(src, slow: true);
+      }
+      if (mounted) setState(() {});
+      return;
+    }
+    _toVod();
+  }
+
+  void _failover() {
+    if (!mounted || !_canFailover) return;
+    _stopNow();
+    _nextLink();
+  }
+
+  Future<void> _toVod() async {
+    if (!_thenVod || _vodTried) return _finish();
+    _vodTried = true;
+    _thenVod = false;
+    _stopNow();
+    final gen = _gen;
+    searching = true;
+    if (mounted) setState(() {});
+    SourceHit? hit;
+    try {
+      hit = await findVodSource(title, ep, fresh: _freshSource);
+    } catch (_) {
+      hit = null;
+    }
+    if (!mounted || gen != _gen) return;
+    searching = false;
+    if (hit == null) return _finish();
+    _more.clear();
+    _tries = 0;
+    _auto = true;
+    app.found[(widget.k, ep)] = hit.src;
+    if (isTorrent(hit.src)) {
+      _find(hit.src).ignore();
+    } else {
+      _start(hit.src, slow: true);
+    }
+    if (mounted) setState(() {});
+  }
+
+  void _finish() {
+    if (!mounted) return;
+    setState(() {
+      trouble = _why;
+      _gaveUp = true;
+    });
+  }
+
   void _start(String url, {bool slow = false}) {
+    _leaving = null;
     engine = newEngine()
       ..addListener(_moved)
       ..open(url, _from, slow: slow);
@@ -243,19 +339,29 @@ class _PlayerState extends State<Player> {
       _start(url, slow: true);
     } catch (e) {
       if (stop.on) return;
-      e is Which ? which = e.files : trouble = e is Trouble ? e.text : 'This torrent can’t be opened.';
+      if (identical(_stop, stop)) _stop = null;
+      if (e is Which) {
+        which = e.files;
+      } else {
+        final why = e is Trouble ? e.text : 'This torrent can’t be opened.';
+        if (_auto && _canFailover) {
+          _why = why;
+          _failover();
+          return;
+        }
+        trouble = why;
+      }
     }
-    _stop = null;
+    if (identical(_stop, stop)) _stop = null;
     if (mounted) setState(() {});
   }
 
-  void _shut() {
+  void _stopNow() {
     _gen++;
     _net.clear();
     _stop?.call();
     _stop = null;
     searching = false;
-    _auto = false;
     trouble = '';
     which = null;
     engine?.removeListener(_moved);
@@ -263,6 +369,13 @@ class _PlayerState extends State<Player> {
     engine = null;
     _found?.close();
     _found = null;
+    _leaving = null;
+    _gaveUp = false;
+  }
+
+  void _shut() {
+    _stopNow();
+    _auto = false;
   }
 
   bool _over = false;
@@ -270,6 +383,13 @@ class _PlayerState extends State<Player> {
   void _moved() {
     if (!mounted) return;
     _sync();
+    if (engine!.failed && _auto && _canFailover && !identical(_leaving, engine)) {
+      final e = engine!;
+      _leaving = e;
+      return scheduleMicrotask(() {
+        if (mounted && engine == e && e.failed) _failover();
+      });
+    }
     if (engine!.ended && !_over) {
       _over = true;
       // The next episode replaces this engine, which can't happen while it is still calling.
@@ -617,6 +737,7 @@ class _PlayerState extends State<Player> {
   // ---------- Choosing what to play
 
   void use(String v) {
+    _resetFlow();
     app.videos[(widget.k, ep)] = v;
     app.parts.remove((widget.k, ep));
     app.found.remove((widget.k, ep));
@@ -628,6 +749,7 @@ class _PlayerState extends State<Player> {
   /// Keeps the place, so the next choice carries on from here.
   void retry([bool choose = false]) => act(() {
     _from = _pct;
+    _resetFlow();
     if (choose || _auto) {
       app.videos.remove((widget.k, ep));
       app.parts.remove((widget.k, ep));
@@ -1386,7 +1508,7 @@ class _PlayerState extends State<Player> {
   Widget get _finding => Over(children: [
     SizedBox.square(dimension: 44, child: CircularProgressIndicator(strokeWidth: 3, color: white, semanticsLabel: tr('Loading'))),
     const SizedBox(height: 20),
-    T(searching ? 'Choosing the best source' : app.torrents == 'TorBox' ? 'Asking TorBox for this video' : 'Looking for people sharing this', z: 16, a: TextAlign.center),
+    T(searching ? 'Choosing the best source' : kIsWeb || app.torrents == 'TorBox' ? 'Asking TorBox for this video' : 'Looking for people sharing this', z: 16, a: TextAlign.center),
     const SizedBox(height: 20),
     Btn('Cancel', onTap: () => retry(true)),
   ]);

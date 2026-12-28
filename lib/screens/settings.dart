@@ -16,7 +16,7 @@ import '../torrent.dart';
 import '../ui.dart';
 import 'library.dart' show gb, usedMb;
 
-/// Browsers can't download.
+/// Browsers can't save downloads; everything else is there, torrents through TorBox.
 const _sections = ['Account', 'Playback', 'Sources', 'Subtitles', 'Filters', if (!kIsWeb) 'Downloads', 'Language'];
 const subSizes = {'Small': .8, 'Medium': 1.0, 'Large': 1.25};
 
@@ -204,7 +204,7 @@ class _SettingsState extends State<Settings> {
   );
 
   Widget _list(Fit f) {
-    final vals = {'Account': app.email, 'Playback': kIsWeb ? '' : app.quality, 'Sources': kIsWeb ? app.torrents : app.sourceOrder, 'Subtitles': app.sub, 'Filters': app.advancedFilters ? 'Advanced' : 'Modern', 'Downloads': app.dlQuality, 'Language': app.language};
+    final vals = {'Account': app.email, 'Playback': kIsWeb ? '' : app.quality, 'Sources': app.sourceOrder, 'Subtitles': app.sub, 'Filters': app.advancedFilters ? 'Advanced' : 'Modern', 'Downloads': app.dlQuality, 'Language': app.language};
     return _group([
       for (final n in _sections)
         Tap(
@@ -533,13 +533,23 @@ class _SettingsState extends State<Settings> {
     final pref = on.contains(app.vodFirst) ? app.vodFirst : '';
     final prefName = pref.isEmpty ? 'Any' : [for (final (id, name) in vodSites) if (id == pref) name].first;
     final off = app.torrents == 'Off';
+    // A browser always plays torrents through TorBox, even if the account's setting is Direct.
+    final mode = kIsWeb && !off ? 'TorBox' : app.torrents;
     final why = switch (app.sourceOrder) {
       'Torrents' when off => 'Torrents are off, so the video sites are used. Turn on Stream torrents below.',
       'Torrents' => 'Torrents first, then the video sites.',
       'Video sites' when off => 'Only the video sites are used, because torrents are off.',
       'Video sites' => 'The video sites first, then torrents.',
+      _ when off => 'Video sites only, because torrents are off.',
       _ => 'Video sites for Chinese titles, torrents for other titles.',
     };
+    Widget warning(String text) => Padding(
+      padding: EdgeInsets.fromLTRB(f.phone ? 16 : 22, 0, f.phone ? 16 : 22, 20),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [const Ic('warn', stroke: 2, color: Color(0xffffd9a0)), const SizedBox(width: 9), Expanded(child: T(text, c: Color(0xffffd9a0), h: 1.5))],
+      ),
+    );
     Future<void> pick(BuildContext c) => choose(c, 'Preferred video site', [('Any', null), for (final (id, name) in vodSites) if (on.contains(id)) (name, null)], prefName, (v) {
       app.update(() {
         app.vodFirst = v == 'Any' ? '' : [for (final (id, name) in vodSites) if (name == v) id].firstOrNull ?? '';
@@ -550,33 +560,31 @@ class _SettingsState extends State<Settings> {
       padding: const EdgeInsets.fromLTRB(4, 26, 4, 8),
       child: Row(children: [Expanded(child: T(title, z: 13, w: 600, c: mute, ls: .02)), if (status != null && status.isNotEmpty) T(status, z: 13, w: 500, c: mute, ls: .02)]),
     );
-    // The website doesn't look for videos by itself, so only TorBox is set here.
     return [
-      if (!kIsWeb) const T('Choose where videos come from. If the first one has nothing, the next one is tried.', z: 16, w: 400, c: mute, h: 1.5),
-      if (!kIsWeb) _group([
+      const T('Choose where videos come from. If the first one has nothing, the next one is tried.', z: 16, w: 400, c: mute, h: 1.5),
+      _group([
         _row(f, 'Default source', why, _seg(f, const ['Automatic', 'Torrents', 'Video sites'], app.sourceOrder, (v) {
           app.sourceOrder = v;
           app.found.clear();
         }, 390), stack: true),
       ], 16),
-      caption('Torrents', app.torrents),
+      caption('Torrents', mode),
       _group([
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _row(f, 'Stream torrents', kIsWeb ? 'Used for magnet links.' : 'Used for magnet links, torrent files and the torrent add-ons.', _seg(f, const ['Off', if (!kIsWeb) 'Direct', 'TorBox'], app.torrents, (v) {
-              app.torrents = v;
-              app.found.clear();
-            }, kIsWeb ? 220 : 300), stack: true),
-            if (app.torrents == 'Direct')
-              Padding(
-                padding: EdgeInsets.fromLTRB(f.phone ? 16 : 22, 0, f.phone ? 16 : 22, 20),
-                child: const Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [Ic('warn', stroke: 2, color: Color(0xffffd9a0)), SizedBox(width: 9), Expanded(child: T(kIsWeb ? 'Direct isn’t available in a browser. Choose TorBox to stream torrents here.' : 'Direct shows your internet address to others sharing the same file. TorBox keeps it hidden from them.', c: Color(0xffffd9a0), h: 1.5))],
-                ),
-              ),
-            if (app.torrents == 'TorBox')
+            _row(
+              f,
+              'Stream torrents',
+              kIsWeb ? 'Used for magnet links and the torrent add-ons.' : 'Used for magnet links, torrent files and the torrent add-ons.',
+              _seg(f, ['Off', if (!kIsWeb) 'Direct', 'TorBox'], mode, (v) {
+                app.torrents = v;
+                app.found.clear();
+              }, kIsWeb ? 220 : 300),
+              stack: true,
+            ),
+            if (!kIsWeb && app.torrents == 'Direct') warning('Direct shows your internet address to others sharing the same file. TorBox keeps it hidden from them.'),
+            if (mode == 'TorBox')
               edit == 'key'
                   ? _form(f, 'Add your TorBox key', [_in('Key', a, hide: true, focus: true)], busy ? 'Checking…' : 'Save')
                   : app.torboxKey.isNotEmpty
@@ -585,7 +593,6 @@ class _SettingsState extends State<Settings> {
           ],
         ),
       ], 0),
-      if (!kIsWeb) ...[
       _group([
         _row(f, 'Preferred video site', 'Asked first.', Builder(builder: (c) => Btn(prefName, trail: 'chev', h: 44, dim: on.isEmpty, onTap: on.isEmpty ? null : () => pick(c)))),
       ]),
@@ -625,7 +632,6 @@ class _SettingsState extends State<Settings> {
             ),
           ),
       ], 0),
-      ],
     ];
   }
 }

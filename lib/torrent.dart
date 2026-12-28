@@ -31,10 +31,8 @@ Future<Found> Function(String src, String k, int ep, String? part, Stop stop) fi
 
 Future<Found> _find(String src, String k, int ep, String? part, Stop stop) async {
   if (app.torrents == 'Off') throw const Trouble(torrentsOff);
-  if (app.torrents == 'Direct') {
-    if (kIsWeb) throw const Trouble(torrentsDirectWeb);
-    return direct.play(src, k, ep, part, stop);
-  }
+  // A browser has no direct connections, so it uses TorBox even when the account's setting is Direct.
+  if (app.torrents == 'Direct' && !kIsWeb) return direct.play(src, k, ep, part, stop);
   final box = TorBox(app.torboxKey, stop);
   final url = await box.link(src, k, ep, part);
   return Found(url, box.files, () {}, sounds: box.sounds, swap: box.sounds.length > 1 ? box.swap : null);

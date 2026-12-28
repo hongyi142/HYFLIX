@@ -1,18 +1,38 @@
 /// Finds a video for a title in the built-in Chinese sites or torrent add-ons.
 library;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'api.dart';
 import 'data.dart';
 import 'state.dart';
+import 'torrent.dart';
 
 /// A playable link: a direct video URL or a magnet link.
 class SourceHit {
-  const SourceHit(this.src);
+  const SourceHit(this.src, {this.more = const [], this.thenVod = false});
   final String src;
+
+  /// Other torrent links to try, in order, if [src] fails to play.
+  final List<String> more;
+
+  /// Whether to ask the built-in video sites after every torrent has failed.
+  final bool thenVod;
 }
+
+/// How many add-on links are tried before falling back to the video sites.
+const maxSourceTries = 2;
 
 /// Swapped out in tests.
 Future<SourceHit?> Function(Title t, int ep, {bool fresh}) findSource = resolveSource;
+
+/// Swapped out in tests. Only the built-in video sites, asked when torrents fail.
+Future<SourceHit?> Function(Title t, int ep, {bool fresh}) findVodSource = resolveVodSource;
+
+/// Swapped out in tests. Which torrents TorBox already has ready.
+Future<Set<String>> Function(List<String> hashes) torrentsCached = TorBox.cached;
+
+/// Swapped out in tests. Whether this is the browser build.
+bool inBrowser = kIsWeb;
 
 /// The built-in video sites, in default order. Ids match the sources function.
 const vodSites = <(String, String)>[
@@ -55,12 +75,47 @@ String magnetOf(Json s) {
       '${_trackers.map((t) => '&tr=${Uri.encodeQueryComponent(t)}').join()}';
 }
 
-/// Finds a playable link from the built-in sources, or null when none has it.
+/// Finds playable links from the built-in sources, or null when none has it.
 Future<SourceHit?> resolveSource(Title t, int ep, {bool fresh = false}) async {
-  final e = ep == 0 ? null : episodesOf(t.k).elementAtOrNull(ep - 1);
-  final torrentsOn = app.torrents != 'Off';
+  final r = _Resolver(t, ep, fresh);
+  if (!r.torrentsOn) return r.tryOne(r.vod);
+  final vodFirst = switch (app.sourceOrder) {
+    'Torrents' => false,
+    'Video sites' => true,
+    _ => isChineseTitle(t),
+  };
+  // The chosen default decides what is tried first; the other one is the fallback.
+  if (vodFirst) {
+    final v = await r.tryOne(r.vod);
+    return v ?? await r.tryOne(() => r.torrents(thenVod: false));
+  }
+  final tor = await r.tryOne(() => r.torrents(thenVod: true));
+  return tor ?? await r.tryOne(r.vod);
+}
+
+/// Only the built-in video sites: the last try once the torrents have failed.
+Future<SourceHit?> resolveVodSource(Title t, int ep, {bool fresh = false}) async {
+  final r = _Resolver(t, ep, fresh);
+  return r.tryOne(r.vod);
+}
+
+class _Resolver {
+  _Resolver(this.t, this.ep, this.fresh) : e = ep == 0 ? null : episodesOf(t.k).elementAtOrNull(ep - 1);
+  final Title t;
+  final int ep;
+  final bool fresh;
+  final Episode? e;
+
+  // In a browser a torrent is always played through TorBox, even when the account asked for Direct.
+  bool get torrentsOn => app.torrents != 'Off';
+
+  bool get usesTorBox => inBrowser || app.torrents == 'TorBox';
+
+  // Browsers on https block plain http video.
+  bool fetchable(String url) => url.startsWith('https://') || (url.startsWith('http://') && !(inBrowser && Uri.base.isScheme('https')));
 
   Future<SourceHit?> vod() async {
+    final e = this.e;
     final on = [for (final (id, _) in vodSites) if (app.vodEnabled(id)) id];
     if (on.isEmpty) return null;
     final pref = on.contains(app.vodFirst) ? app.vodFirst : '';
@@ -80,11 +135,12 @@ Future<SourceHit?> resolveSource(Title t, int ep, {bool fresh = false}) async {
       if (fresh) 'fresh': '1',
     });
     final url = d['url'];
-    return url is String && url.isNotEmpty ? SourceHit(url) : null;
+    return url is String && url.isNotEmpty && fetchable(url) ? SourceHit(url) : null;
   }
 
-  Future<SourceHit?> torrents() async {
+  Future<SourceHit?> torrents({required bool thenVod}) async {
     if (!torrentsOn) return null;
+    final e = this.e;
     final d = await api.source({
       'page': 'torrents',
       'k': t.k,
@@ -94,13 +150,35 @@ Future<SourceHit?> resolveSource(Title t, int ep, {bool fresh = false}) async {
     });
     final list = d['streams'];
     if (list is! List) return null;
-    for (final s in list.whereType<Json>()) {
+    final streams = [for (final s in list.whereType<Json>()) s];
+    // A direct link from an add-on needs no TorBox.
+    final direct = <String>[], hashed = <Json>[];
+    for (final s in streams) {
       final url = '${s['url'] ?? ''}';
-      if (url.startsWith('http')) return SourceHit(url);
-      final hash = '${s['infoHash'] ?? ''}';
-      if (hash.isNotEmpty) return SourceHit(magnetOf(s));
+      if (fetchable(url)) {
+        if (!direct.contains(url)) direct.add(url);
+      } else if ('${s['infoHash'] ?? ''}'.isNotEmpty) {
+        hashed.add(s);
+      }
     }
-    return null;
+    // With TorBox, copies it already has ready go first; otherwise keep the add-ons' order.
+    if (usesTorBox && hashed.length > 1) {
+      final ready = await torrentsCached([for (final s in hashed) '${s['infoHash']}'.toLowerCase()]);
+      bool has(Json s) => ready.contains('${s['infoHash']}'.toLowerCase());
+      final first = hashed.where(has).toList(), rest = hashed.where((s) => !has(s)).toList();
+      hashed
+        ..clear()
+        ..addAll(first)
+        ..addAll(rest);
+    }
+    final links = <String>[...direct];
+    for (final s in hashed) {
+      final src = magnetOf(s);
+      if (!links.contains(src)) links.add(src);
+    }
+    final pick = links.take(maxSourceTries).toList();
+    if (pick.isEmpty) return null;
+    return SourceHit(pick.first, more: pick.skip(1).toList(), thenVod: thenVod);
   }
 
   Future<SourceHit?> tryOne(Future<SourceHit?> Function() f) async {
@@ -110,13 +188,4 @@ Future<SourceHit?> resolveSource(Title t, int ep, {bool fresh = false}) async {
       return null;
     }
   }
-
-  // The chosen default decides what is tried first; the other one is always the fallback.
-  if (!torrentsOn) return tryOne(vod);
-  final vodFirst = switch (app.sourceOrder) {
-    'Torrents' => false,
-    'Video sites' => true,
-    _ => isChineseTitle(t),
-  };
-  return vodFirst ? await tryOne(vod) ?? await tryOne(torrents) : await tryOne(torrents) ?? await tryOne(vod);
 }

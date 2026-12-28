@@ -9,7 +9,7 @@ const TMDB_KEY = Deno.env.get("TMDB_API_KEY") ?? "";
 const MIN = 60e3;
 const DAY = 24 * 3600e3;
 /** Raise when answers change, so saved copies of the old ones are not used. */
-const SHAPE = 3;
+const SHAPE = 4;
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 
 class Oops extends Error {

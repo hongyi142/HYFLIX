@@ -25,10 +25,7 @@ export const PROVIDERS: Provider[] = [
 export type Addon = { name: string; base: string };
 export const ADDONS: Addon[] = [
   { name: "Torrentio", base: "https://torrentio.strem.fun" },
-  { name: "Meteor", base: "https://meteorfortheweebs.midnightignite.me" },
-  { name: "MediaFusion", base: "https://mediafusion.elfhosted.com" },
-  { name: "KnightCrawler", base: "https://knightcrawler.elfhosted.com" },
-  { name: "TPB+", base: "https://thepiratebay-plus.strem.fun" },
+  { name: "TorrentsDB", base: "https://torrentsdb.com" },
 ];
 
 /** What the app is looking for: one title, and the episode of it. */
