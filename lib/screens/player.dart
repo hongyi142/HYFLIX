@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart' hide Title;
 import 'package:flutter/services.dart';
 import '../data.dart';
@@ -77,6 +77,13 @@ class PlayerGate extends StatelessWidget {
   }
 }
 
+/// A mouse counts as dragged from the first pixel, which would take over clicks and holds.
+class _Swipe extends HorizontalDragGestureRecognizer {
+  _Swipe({super.supportedDevices});
+  @override
+  bool hasSufficientGlobalDistanceToAccept(PointerDeviceKind kind, double? slop) => globalDistanceMoved.abs() > 12 && super.hasSufficientGlobalDistanceToAccept(kind, slop);
+}
+
 /// The full player. Plays the file or link chosen for [ep], and asks for one if there is none.
 class Player extends StatefulWidget {
   const Player(this.k, this.ep, {super.key});
@@ -102,7 +109,7 @@ class _PlayerState extends State<Player> {
   String note = '';
   _Menu menu = _Menu.none;
   _Head head = _Head.normal;
-  Timer? _clock, _hide, _note, _drag;
+  Timer? _clock, _hide, _note, _drag, _tap, _skip;
   double _watched = 0;
   late final FocusNode keys = isTv ? Hold(() => off) : FocusNode();
   final msg = TextEditingController();
@@ -527,7 +534,7 @@ class _PlayerState extends State<Player> {
     }
 
     // Together only works when everyone goes equally fast, but for closing a small gap.
-    final speed = !inParty ? app.speed : _catchUp > 0 ? '1.05x' : _catchUp < 0 ? '0.95x' : '1x';
+    final speed = !inParty ? (_fast ? '2x' : app.speed) : _catchUp > 0 ? '1.05x' : _catchUp < 0 ? '0.95x' : '1x';
     on('speed', speed, () => e.speed(double.parse(speed.replaceAll('x', ''))));
     on('volume', mute ? 0.0 : vol, () => e.volume(mute ? 0 : vol));
     on('delay', offset, () => e.delaySubs(offset));
@@ -548,7 +555,7 @@ class _PlayerState extends State<Player> {
 
   @override
   void dispose() {
-    for (final x in [_clock, _hide, _note, _drag]) {
+    for (final x in [_clock, _hide, _note, _drag, _tap, _skip]) {
       x?.cancel();
     }
     app.removeListener(_changed);
@@ -714,9 +721,10 @@ class _PlayerState extends State<Player> {
     if (!on) _keepPlace();
   });
 
-  void seek(double x) {
+  /// [quiet] leaves the buttons as they are.
+  void seek(double x, {bool quiet = false}) {
     if (off || engine!.dur == 0) return;
-    act(() {
+    (quiet ? setState : act)(() {
       engine!.seek(x.clamp(0, dur));
       next = true;
     });
@@ -725,6 +733,228 @@ class _PlayerState extends State<Player> {
     _drag = Timer(const Duration(milliseconds: 250), () => off ? null : _tell('seek', t, playing));
     _mine = DateTime.now();
   }
+
+  // ---------- Gestures on the picture
+
+  /// Held down, so it plays at twice the speed.
+  bool _fast = false;
+
+  /// Where a swipe has got to, in seconds, and where it began.
+  double? _slide;
+  double _slideFrom = 0;
+
+  /// The last place a swipe showed, kept while its time fades.
+  double? _slid;
+
+  /// Seconds skipped by tapping one side again and again, below 0 for back. It stays while its label fades.
+  int _skipped = 0;
+  bool _skipping = false;
+  int _side = 0;
+
+  /// This tap brought the buttons. Until it is known to be the only one, the next can't press them.
+  bool _brought = false;
+
+  bool get _still => off || engine!.dur == 0 || menu != _Menu.none;
+
+  void _tapped(TapUpDetails d, double w) {
+    keys.requestFocus();
+    if (menu != _Menu.none) return act(() => menu = _Menu.none);
+    final side = d.localPosition.dx < w / 2 ? -1 : 1, mouse = d.kind == PointerDeviceKind.mouse;
+    if (!_still && (_skipping || side == _side && (_tap?.isActive ?? false))) return _skipBy(side);
+    final shown = show;
+    _tap?.cancel();
+    _side = side;
+    // A mouse brings the buttons by moving, so its click plays and pauses.
+    if (!mouse && !shown) {
+      _brought = true;
+      poke();
+    }
+    _tap = Timer(const Duration(milliseconds: 260), () {
+      if (!mounted) return;
+      setState(() => _brought = false);
+      if (mouse) {
+        toggle();
+      } else if (shown) {
+        hide();
+      }
+    });
+  }
+
+  void _skipBy(int side) {
+    _tap?.cancel();
+    final brought = _brought, to = (t + side * 5).clamp(0.0, dur);
+    setState(() {
+      if (brought) show = false;
+      _brought = false;
+      if (!_skipping || _skipped.sign != side) _skipped = 0;
+      _skipped += side * 5;
+      _skipping = true;
+    });
+    seek(to, quiet: true);
+    _skip?.cancel();
+    _skip = Timer(const Duration(milliseconds: 700), () => mounted ? setState(() => _skipping = false) : null);
+  }
+
+  void _hold(bool on) {
+    if (on == _fast || on && (_still || inParty || !playing)) return;
+    setState(() => _fast = on);
+    _sync();
+  }
+
+  void _swipe(double dx, double w) {
+    if (_slide case final at?) setState(() => _slide = _slid = (at + dx / w * 90).clamp(0, math.max(0, dur - 1)));
+  }
+
+  void _swiped() {
+    final to = _slide;
+    if (to == null) return;
+    setState(() => _slide = null);
+    seek(to, quiet: true);
+  }
+
+  /// Hold for 2×, swipe through the video, and tap twice to skip.
+  Widget _touch(double w, Widget child) => Listener(
+    // A press the system takes away ends too, and isn't told to the detector below.
+    onPointerUp: (_) => _hold(false),
+    onPointerCancel: (_) {
+      _hold(false);
+      if (_slide != null) setState(() => _slide = null);
+    },
+    child: RawGestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      gestures: {
+        TapGestureRecognizer: GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(TapGestureRecognizer.new, (r) => r.onTapUp = (d) => _tapped(d, w)),
+        LongPressGestureRecognizer: GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(LongPressGestureRecognizer.new, (r) => r.onLongPressStart = (_) => _hold(true)),
+        _Swipe: GestureRecognizerFactoryWithHandlers<_Swipe>(
+          () => _Swipe(supportedDevices: {...PointerDeviceKind.values}..remove(PointerDeviceKind.trackpad)),
+          (r) => r
+            ..onStart = ((_) => _still ? null : setState(() => _slide = _slid = _slideFrom = t))
+            ..onUpdate = ((d) => _swipe(d.delta.dx, w))
+            ..onEnd = ((_) => _swiped()),
+        ),
+      },
+      child: child,
+    ),
+  );
+
+  /// What a gesture is doing.
+  List<Widget> _cues(bool small, double w) => [
+    for (final side in const [-1, 1])
+      Positioned(
+        left: side < 0 ? 0 : null,
+        right: side > 0 ? 0 : null,
+        top: 0,
+        bottom: 0,
+        width: w * .42,
+        child: IgnorePointer(
+          child: AnimatedOpacity(
+            opacity: _skipping && _skipped.sign == side ? 1 : 0,
+            duration: ms(context, _skipping ? 90 : 260),
+            child: DecoratedBox(
+              decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment(side.toDouble(), 0), end: Alignment(-side.toDouble(), 0), colors: const [Color(0x8c000000), Color(0x59000000), Color(0x1a000000), Color(0x00000000)], stops: const [0, .4, .75, 1])),
+              child: _skipped.sign != side
+                  ? null
+                  : TweenAnimationBuilder(
+                      // Each tap gives it another push.
+                      key: ValueKey(_skipped),
+                      tween: Tween(begin: 1.0, end: 0.0),
+                      duration: ms(context, 320),
+                      curve: settle,
+                      builder: (_, x, c) => Transform.translate(offset: Offset(-side * 14 * x, 0), child: c),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        spacing: 4,
+                        children: [
+                          if (side < 0) Ic('back', size: small ? 26 : 32, stroke: 2.4),
+                          Text(tx('${_skipped.abs()}s', '${_skipped.abs()} 秒'), style: _cue(small ? 24 : 30)),
+                          if (side > 0) Ic('next', size: small ? 26 : 32, stroke: 2.4),
+                        ],
+                      ),
+                    ),
+            ),
+          ),
+        ),
+      ),
+    Positioned(
+      left: 0,
+      right: 0,
+      top: small ? 16 : 34,
+      child: IgnorePointer(
+        child: AnimatedOpacity(
+          opacity: _fast ? 1 : 0,
+          duration: ms(context, 150),
+          child: Center(
+            child: Semantics(
+              liveRegion: _fast,
+              child: !_fast
+                  ? const SizedBox(height: 40)
+                  : Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [Text('2×', style: _cue(small ? 24 : 30)), Ic('next', size: small ? 26 : 32, stroke: 2.4)]),
+            ),
+          ),
+        ),
+      ),
+    ),
+  ];
+
+  /// The timeline while a swipe moves it, exactly over the real one, with the time riding above.
+  Widget _slideLine(double z) {
+    final on = _slide != null, to = _slid;
+    if (to == null) return const SizedBox();
+    final wide = dur >= 3600 ? 66.0 : 50.0, big = z > 14 ? 44.0 : 32.0;
+    return IgnorePointer(
+      child: AnimatedOpacity(
+        opacity: on ? 1 : 0,
+        duration: ms(context, on ? 150 : 250),
+        child: Row(
+          children: [
+            _time('${to < _slideFrom ? '−' : '+'}${clock((to - _slideFrom).abs().round())}', wide, z: z - 1),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (_, b) {
+                  final w = b.maxWidth, x = w * (to / dur).clamp(0.0, 1.0);
+                  return SizedBox(
+                    height: 44,
+                    child: TweenAnimationBuilder(
+                      tween: Tween(end: on ? 1.0 : 0.0),
+                      duration: ms(context, 300),
+                      curve: settle,
+                      builder: (_, k, _) => Stack(
+                        clipBehavior: Clip.none,
+                        alignment: Alignment.centerLeft,
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: SizedBox(
+                              width: w,
+                              height: 6 + 5 * k,
+                              child: Stack(children: [Positioned.fill(child: ColoredBox(color: wash(.3))), SizedBox(width: x, height: 11, child: const ColoredBox(color: white))]),
+                            ),
+                          ),
+                          // Where the swipe began.
+                          Positioned(left: w * (_slideFrom / dur).clamp(0.0, 1.0) - 1, child: Container(width: 2, height: 6 + 16 * k, decoration: BoxDecoration(color: const Color(0xffdcdde2), borderRadius: BorderRadius.circular(1)))),
+                          Positioned(
+                            // It stops at the screen's edges.
+                            left: (x - 110).clamp(-wide - 40, math.max(-wide - 40, w - 172 + wide)),
+                            bottom: 36 + 4 * k,
+                            width: 220,
+                            child: Text(clock(to), textAlign: TextAlign.center, maxLines: 1, softWrap: false, style: _cue(big).copyWith(letterSpacing: big * -.02, height: 1)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            _time('-${clock(dur - to)}', wide + 8, a: TextAlign.right, z: z - 1),
+          ],
+        ),
+      ),
+    );
+  }
+
+  TextStyle _cue(double z) => ts(z, w: 600, sh: const [Shadow(blurRadius: 12, color: Color(0x66000000))]).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
 
   void go(int n, {bool tell = true}) {
     if (_worth) app.saveProgress(widget.k, ep, nextUp ? 100 : _reached);
@@ -983,7 +1213,7 @@ class _PlayerState extends State<Player> {
   Widget get _picture => engine?.view() ?? Art(widget.k, still: ep == 0 ? null : eps[at].still, big: true);
 
   Widget _fade(bool on, Widget child) => IgnorePointer(
-    ignoring: !on,
+    ignoring: !on || _brought,
     child: ExcludeFocus(
       excluding: !on,
       child: AnimatedOpacity(opacity: on ? 1 : 0, duration: ms(context, 250), child: child),
@@ -995,7 +1225,7 @@ class _PlayerState extends State<Player> {
       final w = b.maxWidth, h = b.maxHeight;
       // The picture keeps its shape; the cover box belongs to it, not the window.
       final shape = engine?.aspect ?? 16 / 9, vw = math.min(w, h * shape), vh = vw / shape, vx = (w - vw) / 2, vy = (h - vh) / 2;
-      final up = (show || menu != _Menu.none) && !adjust && !off, upSmall = up && menu == _Menu.none;
+      final up = (show || menu != _Menu.none) && !adjust && !off && _slide == null && !_fast, upSmall = up && menu == _Menu.none;
       final pad = small ? math.max(MediaQuery.paddingOf(context).left, w < 700 ? 20.0 : 56.0) : 40.0;
       final cover = Rect.fromLTWH(vx + vw * (50 - box.w / 2) / 100, vy + vh * (100 - box.y - box.h) / 100, vw * box.w / 100, vh * box.h / 100);
       return MouseRegion(
@@ -1010,17 +1240,17 @@ class _PlayerState extends State<Player> {
             fit: StackFit.expand,
             children: [
               Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  excludeFromSemantics: true,
-                  onTap: () {
-                    keys.requestFocus();
-                    if (menu != _Menu.none) return act(() => menu = _Menu.none);
-                    if (!small) return toggle();
-                    show ? setState(() => show = false) : poke();
-                  },
-                  child: Center(child: SizedBox(width: vw, height: vh, child: _picture)),
-                ),
+                child: isTv
+                    ? GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        excludeFromSemantics: true,
+                        onTap: () {
+                          keys.requestFocus();
+                          menu != _Menu.none ? act(() => menu = _Menu.none) : toggle();
+                        },
+                        child: Center(child: SizedBox(width: vw, height: vh, child: _picture)),
+                      )
+                    : _touch(w, Center(child: SizedBox(width: vw, height: vh, child: _picture))),
               ),
               if (box.on) Positioned.fromRect(rect: cover, child: IgnorePointer(child: ColoredBox(color: Color.fromRGBO(0, 0, 0, (adjust && !dimmed ? .5 : 1) * box.dark / 100)))),
               Positioned(
@@ -1028,10 +1258,11 @@ class _PlayerState extends State<Player> {
                 right: 0,
                 top: 0,
                 height: small ? h * .5 : 170,
-                child: _fade(small ? upSmall : up, const Scrim([(0, Color(0xb8000000)), (1, Color(0x00000000))], down: true)),
+                child: _fade(_fast || (small ? upSmall : up), const Scrim([(0, Color(0xb8000000)), (1, Color(0x00000000))], down: true)),
               ),
-              Positioned(left: 0, right: 0, bottom: 0, height: small ? h * .6 : 320, child: _fade(small ? upSmall : up, const Scrim([(0, Color(0xe0000000)), (.12, Color(0xe0000000)), (.5, Color(0x80000000)), (1, Color(0x00000000))]))),
+              Positioned(left: 0, right: 0, bottom: 0, height: small ? h * .6 : 320, child: _fade(_slide != null || (small ? upSmall : up), const Scrim([(0, Color(0xe0000000)), (.12, Color(0xe0000000)), (.5, Color(0x80000000)), (1, Color(0x00000000))]))),
               if (!off && engine!.buffering && !(small && upSmall)) Center(child: SizedBox.square(dimension: 44, child: CircularProgressIndicator(strokeWidth: 3, color: white, semanticsLabel: tr('Loading')))),
+              if (!off) ..._cues(small, w),
               if (!off) _subtitles(small, up, h, cover),
               if (off) failed ? _fail(small) : _ask(small),
               Positioned(left: pad, right: pad, top: small ? 16 : 30, child: _fade(off || (small ? upSmall : up), _top(small))),
@@ -1069,8 +1300,9 @@ class _PlayerState extends State<Player> {
                     ),
                   ),
                 Positioned(left: pad, right: pad, bottom: small ? 14 : 32, child: _fade(small ? upSmall : up, small ? _bottomSmall() : _bottom(w))),
-                if (intro && !adjust) Positioned(right: pad, bottom: small ? 104 : 172, child: Btn('Skip intro', icon: 'skip', look: Look.white, onTap: () => seek(engine!.intro!.$2))),
-                if (nextUp && !adjust) Positioned(right: pad, top: small ? 16 : null, bottom: small ? null : 172, child: _nextCard(small)),
+                Positioned(left: pad, right: pad, bottom: small ? 58 : 106, child: _slideLine(small ? 14 : 15)),
+                if (intro && !adjust && _slide == null) Positioned(right: pad, bottom: small ? 104 : 172, child: Btn('Skip intro', icon: 'skip', look: Look.white, onTap: () => seek(engine!.intro!.$2))),
+                if (nextUp && !adjust && _slide == null) Positioned(right: pad, top: small ? 16 : null, bottom: small ? null : 172, child: _nextCard(small)),
               ],
               _menus(small, w, h),
               _noteBar(small ? 74 : 112),
@@ -1214,11 +1446,12 @@ class _PlayerState extends State<Player> {
           curve: settle,
           offset: Offset(0, inBox ? .5 : 0),
           child: Center(
-            child: Container(
+            // A swipe's time needs their place.
+            child: AnimatedOpacity(opacity: _slide == null ? 1 : 0, duration: ms(context, 150), child: Container(
               padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
               decoration: BoxDecoration(color: Color.fromRGBO(0, 0, 0, app.subShade ? .72 : 0), borderRadius: BorderRadius.circular(10)),
               child: Text(words, textAlign: TextAlign.center, style: subStyle(z)),
-            ),
+            )),
           ),
         ),
       ),
@@ -1622,7 +1855,8 @@ class _PlayerState extends State<Player> {
               fit: StackFit.expand,
               children: [
                 _picture,
-                const Scrim([(0, Color(0xbf000000)), (.6, Color(0x1a000000)), (1, Color(0x73000000))]),
+                _touch(s.width, const Scrim([(0, Color(0xbf000000)), (.6, Color(0x1a000000)), (1, Color(0x73000000))])),
+                ..._cues(true, s.width),
                 if (box.on) Positioned.fromRect(rect: cover, child: IgnorePointer(child: ColoredBox(color: Color.fromRGBO(0, 0, 0, box.dark / 100)))),
                 // Above the time bar, which always shows here.
                 _subtitles(true, true, h, cover, low: true),
@@ -1640,8 +1874,9 @@ class _PlayerState extends State<Player> {
                     ],
                   ),
                 ),
-                Center(child: Row(mainAxisSize: MainAxisSize.min, spacing: 26, children: [_jump('b10', 52, 32), _play(60, 28), _jump('f10', 52, 32)])),
-                Positioned(left: 16, right: 16, bottom: 6, child: _scrub(z: 13)),
+                if (_slide == null) Center(child: Row(mainAxisSize: MainAxisSize.min, spacing: 26, children: [_jump('b10', 52, 32), _play(60, 28), _jump('f10', 52, 32)])),
+                Positioned(left: 16, right: 16, bottom: 6, child: _fade(_slide == null, _scrub(z: 13))),
+                Positioned(left: 16, right: 16, bottom: 6, child: _slideLine(13)),
                 _noteBar(8),
               ],
             ),
