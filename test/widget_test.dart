@@ -49,6 +49,7 @@ Future<void> start(WidgetTester t, Size s, {bool fresh = false}) async {
   findVodSource = (_, _, {fresh = false}) async => null;
   findTorrent = (_, _, _, _, _, {String? hint}) async => throw const Trouble('No torrent for this test.');
   FakeEngine.opened.clear();
+  app.mine.clear();
   app.videos
     ..clear()
     ..addAll({('t90761', 12): 'https://x.test/12.mp4', ('t225008', 2): 'https://x.test/2.mp4'});
@@ -418,7 +419,7 @@ void main() {
         for (final b in ['Subtitles', 'Quality', 'Episodes']) {
           await t.tap(find.bySemanticsLabel(tr(b)).hitTestable().first);
           await t.pump(const Duration(milliseconds: 400));
-          expect(find.text(tr(b == 'Subtitles' ? 'Timing' : b == 'Quality' ? 'Speed' : 'Playing now')), findsOneWidget);
+          expect(find.text(tr(b == 'Subtitles' ? 'Style and timing' : b == 'Quality' ? 'Speed' : 'Playing now')), findsOneWidget);
           await t.sendKeyEvent(LogicalKeyboardKey.escape);
           await t.pump(const Duration(milliseconds: 400));
         }
@@ -571,6 +572,41 @@ void main() {
     await finish(t);
   });
 
+  testWidgets('lists only the subtitles and sound this video has', (t) async {
+    addTearDown(() => app.sub = 'Both');
+    await start(t, sizes['desktop']!);
+    app.sub = 'Both';
+    openPlayer(nav.currentContext!, 't90761', 12);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+    await t.tap(find.bySemanticsLabel('Subtitles').first);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    for (final x in ['Off', 'English', 'Simplified Chinese', 'Traditional Chinese', 'English and Chinese']) {
+      expect(find.text(x), findsOneWidget, reason: x);
+    }
+    await t.tap(find.text('Traditional Chinese'));
+    await t.pump();
+    expect(FakeEngine.last!.picked.first?.id, '1');
+    await t.tap(find.text('English'));
+    await t.pump();
+    expect((FakeEngine.last!.picked.first?.id, app.sub), ('3', 'English'));
+    await t.tap(find.text('Audio'));
+    await t.pump();
+    expect(find.text('Original audio'), findsOneWidget);
+    expect(find.text('English dub'), findsNothing);
+    // One language is left, so there is nothing to show together.
+    FakeEngine.last!
+      ..subs = const [Track('3', lang: 'eng')]
+      ..notifyListeners();
+    await t.tap(find.text('Subtitles').last);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('English and Chinese'), findsNothing);
+    expect(find.text('Simplified Chinese'), findsNothing);
+    await finish(t);
+  });
+
   testWidgets('cover box moves, stays inside the video and is kept per show', (t) async {
     app.covers.clear();
     await start(t, sizes['desktop']!);
@@ -580,6 +616,8 @@ void main() {
     await t.tap(find.bySemanticsLabel('Subtitles').first);
     await t.pump();
     await t.pump(const Duration(milliseconds: 400));
+    await t.tap(find.text('Style and timing'));
+    await t.pump();
     await t.tap(find.bySemanticsLabel('Cover built-in subtitles').last);
     await t.pump();
     await t.ensureVisible(find.text('Move or resize the box'));
@@ -627,6 +665,39 @@ void main() {
     expect(FakeEngine.last!.picked.map((x) => x?.id), ['3', '2']);
     await t.sendKeyEvent(LogicalKeyboardKey.space);
     expect(FakeEngine.last!.playing, false);
+    await finish(t);
+  });
+
+  testWidgets('switches between your own sources from the same place, and keeps them', (t) async {
+    await start(t, sizes['desktop']!);
+    Future<void> wait() async {
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 600));
+    }
+    openPlayer(nav.currentContext!, 't225008', 2);
+    await wait();
+    FakeEngine.last!.seek(1000);
+    await t.tap(find.bySemanticsLabel('Sources').first);
+    await wait();
+    await t.tap(find.text('Add a file or link'));
+    await wait();
+    await t.enterText(find.byType(TextField).last, 'https://x.test/dub.mp4');
+    await t.tap(find.text('Play link'));
+    await wait();
+    expect(FakeEngine.opened.last, 'https://x.test/dub.mp4');
+    await t.tap(find.bySemanticsLabel('Sources').first);
+    await wait();
+    await t.tap(find.text('2'));
+    await wait();
+    expect(FakeEngine.opened.last, 'https://x.test/2.mp4');
+    expect(FakeEngine.last!.t, inInclusiveRange(990, 1010));
+    await t.tap(find.bySemanticsLabel('Sources').first);
+    await wait();
+    await t.tap(find.text('Edit'));
+    await wait();
+    await t.tap(find.bySemanticsLabel('Remove dub.mp4').first);
+    await wait();
+    expect(app.sourcesFor('t225008', 2), ['https://x.test/2.mp4']);
     await finish(t);
   });
 
@@ -1093,15 +1164,25 @@ void main() {
     expect(alike({'a': 1.0, 'b': 2}, {'b': 2, 'a': 1}), true);
   });
 
+  test('a file name is read for people', () {
+    void same((String, List<String>) x, String name, List<String> marks) => expect((x.$1, x.$2.join(' ')), (name, marks.join(' ')));
+    same(versionOf('Interstellar.2014.1080p.English.mkv', 'Interstellar'), 'English', ['1080p']);
+    same(versionOf('Interstellar (2014) 2160p HDR10 BluRay Dubbed DDP5.1 x265-GROUP.mkv', 'Interstellar'), 'Dubbed', ['4K', 'HDR']);
+    same(versionOf('Up.2009.720p.mp4', 'Up'), 'Up', ['720p']);
+    same(versionOf('Upgrade.mp4', 'Up'), 'Upgrade', []);
+  });
+
   test('what is kept comes back the same', () {
     final x = AppState()
       ..signIn()
       ..videos.addAll({('t1', 2): 'https://x.test/a.mp4', ('t1', 3): r'C:\a.mp4'})
+      ..mine.addAll({('t1', 2): ['https://x.test/a.mp4', r'C:\b.mp4']})
       ..speed = '1.5x';
     final y = AppState()..restore(x.keep(), x.keepHere());
     expect(y.list, x.list);
     expect([for (final w in y.hist) (w.k, w.ep)], [for (final w in x.hist) (w.k, w.ep)]);
     expect(y.videos, x.videos);
+    expect(y.mine, x.mine);
     expect(y.speed, '1.5x');
     // Files on this device stay out of the account.
     expect(x.keep().containsKey('video/t1/3'), false);
