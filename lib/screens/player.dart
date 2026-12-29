@@ -173,6 +173,10 @@ class _PlayerState extends State<Player> {
   String? _pick;
   double? _switchAt;
 
+  List<TorrentSource> _torrentChoices = [];
+  String? _vodChoice, _vodNow;
+  Object? _choiceRequest;
+
   /// Taking sources out of the list.
   bool _tidying = false;
 
@@ -243,6 +247,9 @@ class _PlayerState extends State<Player> {
     _anew = false;
     _pick = null;
     _switchAt = null;
+    _torrentChoices = [];
+    _vodChoice = _vodNow = null;
+    _choiceRequest = null;
     _resetFlow();
     _load();
   }
@@ -261,7 +268,8 @@ class _PlayerState extends State<Player> {
       // A browser can only play torrents through TorBox, so they have to be on.
       trouble = torrentsOff;
     } else if (video case final v?) {
-      _auto = app.found.containsKey((widget.k, ep));
+      _auto = v == app.found[(widget.k, ep)] && v != app.videos[(widget.k, ep)];
+      if (_auto && _pick == null && !isTorrent(v)) _vodNow = v;
       isTorrent(v) ? _find(v).ignore() : _start(v);
     } else if (find && !_anew) {
       _lookup(fresh: fresh);
@@ -279,6 +287,7 @@ class _PlayerState extends State<Player> {
       if (hit == null) return setState(() => searching = false);
       searching = false;
       _auto = true;
+      _vodNow = hit.isVod ? hit.src : null;
       _startFlow([hit.src, ...hit.more], hit.thenVod, hit.files);
     }, onError: (_) {
       if (mounted && gen == _gen) setState(() => searching = false);
@@ -348,6 +357,7 @@ class _PlayerState extends State<Player> {
     _fileHints.clear();
     _tries = 0;
     _auto = true;
+    _vodNow = hit.src;
     app.found[(widget.k, ep)] = hit.src;
     if (isTorrent(hit.src)) {
       _find(hit.src).ignore();
@@ -392,8 +402,9 @@ class _PlayerState extends State<Player> {
       }
       // A whole season in one torrent also covers the other episodes.
       final v = videosIn(f.files);
+      final links = _auto ? app.found : app.videos;
       for (final e in eps) {
-        if (e.n != n && numbered(v, e, title.seasons) != null) app.videos.putIfAbsent((widget.k, e.n), () => src);
+        if (e.n != n && numbered(v, e, title.seasons) != null) links.putIfAbsent((widget.k, e.n), () => src);
       }
       _start(url, slow: true);
     } catch (e) {
@@ -1022,7 +1033,24 @@ class _PlayerState extends State<Player> {
     menu = menu == m ? _Menu.none : m;
     _tidying = _audioTab = _styling = false;
     if (menu == _Menu.subs) _sync();
+    if (menu == _Menu.src && _choiceRequest == null && _torrentChoices.isEmpty && _vodChoice == null) {
+      _findChoices().ignore();
+    }
   });
+
+  Future<void> _findChoices() async {
+    final request = _choiceRequest = Object(), n = ep, movie = title;
+    final (torrents, vod) = await (
+      resolveTorrentChoices(movie, n),
+      Future<SourceHit?>.sync(() => findVodSource(movie, n)).onError((_, _) => null),
+    ).wait;
+    if (!mounted || _choiceRequest != request) return;
+    setState(() {
+      _torrentChoices = torrents;
+      _vodChoice = vod?.src;
+      _choiceRequest = null;
+    });
+  }
 
   // ---------- Choosing what to play
 
@@ -1040,27 +1068,50 @@ class _PlayerState extends State<Player> {
   /// Keeps the place, so the next choice carries on from here.
   void retry([bool choose = false]) => act(() {
     _from = _pct;
+    final picked = _pick, hint = _fileHints[picked];
     _resetFlow();
+    if (!choose && _auto && picked != null) {
+      if (hint != null) _fileHints[picked] = hint;
+      menu = _Menu.none;
+      return _load();
+    }
     _switchAt = null;
-    if (choose || _auto) {
+    if (choose) {
       app.videos.remove((widget.k, ep));
+    }
+    if (choose || _auto) {
       app.parts.remove((widget.k, ep));
       app.found.remove((widget.k, ep));
       _pick = null;
     }
-    if (choose) _anew = true;
+    if (choose) {
+      _anew = true;
+      _pick = null;
+    }
     final fresh = _auto && !choose;
     menu = _Menu.none;
     _load(!choose, fresh);
   });
 
   /// Another source, from the same place.
-  void _swapTo(String v) {
+  void _swapTo(String v, {TorrentSource? torrent, bool vod = false, bool mine = false}) {
     if (v == video && !failed) return act(() => menu = _Menu.none);
     if (engine != null && engine!.dur > 0) _switchAt = t;
     _from = _pct;
     menu = _Menu.none;
-    use(v);
+    if (mine) return use(v);
+    _resetFlow();
+    final key = (widget.k, ep);
+    app.parts.remove(key);
+    if (v != app.dl.ready(widget.k, ep)?.path) {
+      app.found[key] = v;
+      _vodNow = vod ? v : null;
+      if (torrent != null && torrent.file.isNotEmpty) _fileHints[v] = torrent.file;
+    }
+    _pick = v;
+    _anew = false;
+    act(_load);
+    keys.requestFocus();
   }
 
   /// Asks for another one. What is there stays until it is chosen.
@@ -2039,7 +2090,17 @@ class _PlayerState extends State<Player> {
 
   Widget _srcMenu(bool small) {
     final now = video, own = app.sourcesFor(widget.k, ep), dl = app.dl.ready(widget.k, ep)?.path;
-    final all = {?dl, if (now != null && !own.contains(now)) now, ...own}.toList();
+    final torrents = {for (final x in _torrentChoices) x.src: x};
+    final vod = now != null && now == _vodNow ? now : _vodChoice;
+    final currentTorrent = _auto && now != null && now != vod && !torrents.containsKey(now);
+    final all = {
+      if (currentTorrent) now,
+      ...torrents.keys.take(currentTorrent ? 2 : 3),
+      ?vod,
+      ?dl,
+      if (now != null && !own.contains(now)) now,
+      ...own,
+    }.toList();
     final edit = _tidying && own.any((v) => v != now);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2065,8 +2126,10 @@ class _PlayerState extends State<Player> {
         ),
         for (final (i, v) in all.indexed) ...[
           if (i > 0) _line,
-          _srcRow(v, v == now, edit, own.contains(v)),
+          _srcRow(v, v == now, edit, own.contains(v), torrent: torrents[v], vod: v == vod),
         ],
+        if (_choiceRequest != null)
+          const Padding(padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10), child: T('Finding sources…', z: 14, c: grey)),
         _line,
         Tap(
           r: 14,
@@ -2081,20 +2144,26 @@ class _PlayerState extends State<Player> {
     );
   }
 
-  Widget _srcRow(String v, bool on, bool edit, bool mine) {
+  Widget _srcRow(String v, bool on, bool edit, bool mine, {TorrentSource? torrent, bool vod = false}) {
     final (file, place) = _source(v);
-    final (name, marks) = versionOf(file, title.name);
+    final (name, marks) = vod ? ('Chinese VOD', <String>[]) : versionOf(torrent != null && torrent.name.isNotEmpty ? torrent.name : file, title.name);
+    final provider = vod ? '' : torrent != null && torrent.provider.isNotEmpty ? torrent.provider : place;
     final h = engine?.height ?? 0;
     // The one playing is known for sure.
-    final all = [...marks, if (marks.isEmpty && on && h > 0) h > 1400 ? '4K' : '${h}p'];
+    final quality = torrent?.quality ?? '';
+    final all = [
+      if (const {'4K', '1080p', '720p', '480p'}.contains(quality) && !marks.contains(quality)) quality,
+      ...marks,
+      if (quality.isEmpty && marks.isEmpty && on && h > 0) h > 1400 ? '4K' : '${h}p',
+    ];
     return Row(
       children: [
         Expanded(
           child: Tap(
             r: 14,
             on: on,
-            label: [tr(name), ...all, if (on) tr('Playing now') else if (place.isNotEmpty) tr(place)].join(', '),
-            onTap: edit ? null : () => _swapTo(v),
+            label: [tr(name), ...all, if (on) tr('Playing now') else if (provider.isNotEmpty) tr(provider)].join(', '),
+            onTap: edit ? null : () => _swapTo(v, torrent: torrent, vod: vod, mine: mine),
             child: Container(
               constraints: const BoxConstraints(minHeight: 72),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -2110,7 +2179,7 @@ class _PlayerState extends State<Player> {
                         if (edit && mine) ...[
                           const SizedBox(height: 5),
                           T(file, z: 13, c: grey, lines: 2, h: 1.35),
-                        ] else if (all.isNotEmpty || on || place.isNotEmpty) ...[
+                        ] else if (all.isNotEmpty || on || provider.isNotEmpty) ...[
                           const SizedBox(height: 5),
                           Row(
                             children: [
@@ -2121,7 +2190,7 @@ class _PlayerState extends State<Player> {
                                   decoration: BoxDecoration(border: Border.all(color: wash(.34)), borderRadius: BorderRadius.circular(4)),
                                   child: T(m, z: 11, w: 700, ls: .02, c: const Color(0xffdcdde2)),
                                 ),
-                              if (on || place.isNotEmpty) Flexible(child: T(on ? 'Playing now' : place, z: 14, c: grey, lines: 1)),
+                              if (on || provider.isNotEmpty) Flexible(child: T(on ? 'Playing now' : provider, z: 14, c: grey, lines: 1)),
                             ],
                           ),
                         ],

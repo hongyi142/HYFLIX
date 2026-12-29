@@ -104,6 +104,7 @@ const words = {
   'Add your TorBox key': '添加 TorBox 密钥', 'Key': '密钥', 'Your key is saved to your account.': '密钥已保存到你的账号。', 'Replace': '更换', 'Replace TorBox key': '更换 TorBox 密钥', 'Connect TorBox': '连接 TorBox', 'Needs a key from your TorBox account.': '需要你 TorBox 账号中的密钥。', 'Add key': '添加密钥',
   // Sources
   'Sources': '来源',
+  'Chinese VOD': '中文点播', 'Finding sources…': '正在查找来源…',
   'Choose where videos come from. If the first one has nothing, the next one is tried.': '选择优先从哪里找视频。前一个没有时，会自动尝试下一个。',
   'Default source': '默认来源', 'Automatic': '自动', 'Video sites': '视频网站',
   'Video sites for Chinese titles, torrents for other titles.': '国产内容优先用视频网站，其他内容优先用种子。',
