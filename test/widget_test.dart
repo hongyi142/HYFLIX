@@ -942,6 +942,51 @@ void main() {
     await t.pump(const Duration(seconds: 1));
   });
 
+  testWidgets('a finger holds for 2x, swipes, and taps twice to skip, but never pauses', (t) async {
+    await start(t, sizes['desktop']!);
+    openPlayer(nav.currentContext!, 't225008', 2);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    final e = FakeEngine.last!, w = sizes['desktop']!.width, right = Offset(w * .8, 300);
+    Future<void> twice(Offset at) async {
+      await t.tapAt(at);
+      await t.pump(const Duration(milliseconds: 100));
+      await t.tapAt(at);
+      await t.pump(const Duration(milliseconds: 50));
+    }
+
+    e.seek(1000);
+    await t.tapAt(right);
+    await t.pump(const Duration(milliseconds: 300));
+    expect((e.playing, e.t < 1003), (true, true));
+    e.seek(1000);
+    await twice(right);
+    await t.tapAt(right);
+    expect(e.t, inInclusiveRange(1010, 1012));
+    await t.pump(const Duration(seconds: 1));
+    e.seek(1000);
+    await twice(Offset(w * .2, 300));
+    expect(e.t, inInclusiveRange(995, 997));
+    await t.pump(const Duration(seconds: 1));
+    final hold = await t.startGesture(right);
+    await t.pump(const Duration(milliseconds: 600));
+    expect(e.rate, 2);
+    await hold.cancel();
+    await t.pump();
+    expect(e.rate, 1);
+    e.seek(1000);
+    await t.dragFrom(Offset(w * .3, 300), Offset(w / 2, 0));
+    await t.pump();
+    expect(e.t, inInclusiveRange(1040, 1048));
+    // A click still pauses.
+    await t.tapAt(right, kind: PointerDeviceKind.mouse);
+    await t.pump(const Duration(milliseconds: 300));
+    expect(e.playing, false);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pump(const Duration(seconds: 1));
+    await t.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('player saves the place, and a guest party opens by itself', (t) async {
     await start(t, sizes['desktop']!);
     openPlayer(nav.currentContext!, 't225008', 2);
