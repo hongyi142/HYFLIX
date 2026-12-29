@@ -24,6 +24,8 @@ class Track {
 abstract class Engine extends ChangeNotifier {
   /// Seconds. [dur] is 0 until the video has loaded, [ahead] is how far it has downloaded.
   double t = 0, dur = 0, ahead = 0, aspect = 16 / 9;
+  /// An exact start time in seconds when switching between releases.
+  double? startAt;
   int height = 0;
   bool playing = true, buffering = true, ended = false, failed = false;
 
@@ -187,7 +189,7 @@ class _Mpv extends Engine {
         await _prop('network-timeout', slow ? '170' : '40');
         await _prop('sub-auto', 'fuzzy');
         if (isTv) await _prop('demuxer-max-back-bytes', '${8 * 1024 * 1024}');
-        await _prop('start', '${from.clamp(0, 99).toStringAsFixed(3)}%');
+        await _prop('start', startAt?.toStringAsFixed(3) ?? '${from.clamp(0, 99).toStringAsFixed(3)}%');
         if (!_gone) await _p.open(Media(src));
       } catch (_) {
         _fail();
@@ -263,8 +265,8 @@ class _Web extends _Mpv {
   _Web() {
     _on.add(_p.stream.duration.listen((x) {
       if (x == Duration.zero || pictures.isNotEmpty) return;
-      final from = _from / 100 * dur;
-      if (from > 1) seek(from);
+      final from = startAt?.clamp(0, dur).toDouble() ?? _from / 100 * dur;
+      if (startAt != null || from > 1) seek(from);
       _set(() => pictures = [Track('1', height: height)]);
     }));
     _on.add(_p.stream.position.listen((_) => _say()));

@@ -492,6 +492,26 @@ class AppState extends ChangeNotifier {
   /// The file or link chosen for a movie or episode.
   final videos = <(String, int), String>{};
 
+  /// Every file and link the person added for a movie or episode, oldest first.
+  final mine = <(String, int), List<String>>{};
+  List<String> sourcesFor(String k, int ep) {
+    final now = videos[(k, ep)], all = mine[(k, ep)] ?? const <String>[];
+    return [...all, if (now != null && !all.contains(now)) now];
+  }
+
+  /// Plays [v] here from now on, and keeps the ones before it.
+  void addSource(String k, int ep, String v) {
+    final all = {...sourcesFor(k, ep), v}.toList();
+    // An account's entry has a largest size.
+    mine[(k, ep)] = all.length > 8 ? [for (final x in all) if (x == v || all.indexOf(x) >= all.length - 8) x] : all;
+    videos[(k, ep)] = v;
+  }
+
+  void dropSource(String k, int ep, String v) => update(() {
+    mine[(k, ep)]?.remove(v);
+    if (videos[(k, ep)] == v) videos.remove((k, ep));
+  });
+
   /// The file picked inside a torrent, by name.
   final parts = <(String, int), String>{};
 
@@ -553,6 +573,7 @@ class AppState extends ChangeNotifier {
     api.halt();
     dl.close();
     videos.clear();
+    mine.clear();
     parts.clear();
     found.clear();
     torboxKey = '';
@@ -613,7 +634,7 @@ class AppState extends ChangeNotifier {
 
   // ---------- What is kept. One entry per thing, so devices can be merged.
 
-  static const kinds = {'list', 'folder', 'hist', 'video', 'cover', 'set'};
+  static const kinds = {'list', 'folder', 'hist', 'video', 'mine', 'cover', 'set'};
 
   /// When each title was put in My List, in milliseconds.
   final _listed = <String, int>{};
@@ -637,6 +658,8 @@ class AppState extends ChangeNotifier {
       for (final w in hist) 'hist/${w.k}/${w.ep}': {'p': (w.p * 100).round() / 100, 'at': w.at.millisecondsSinceEpoch},
       for (final MapEntry(key: (k, ep), value: src) in videos.entries)
         if (_shared(src)) 'video/$k/$ep': {'src': src, 'part': parts[(k, ep)]},
+      for (final MapEntry(key: (k, ep), value: all) in mine.entries)
+        if (all.any(_shared)) 'mine/$k/$ep': {'all': [...all.where(_shared)]},
       for (final MapEntry(key: k, value: b) in covers.entries)
         if (b.changed(cover)) 'cover/$k': {'on': b.on, 'w': b.w, 'h': b.h, 'y': b.y, 'dark': b.dark},
       'set': _settings(),
@@ -647,8 +670,11 @@ class AppState extends ChangeNotifier {
   Json keepHere() => {
     for (final MapEntry(key: (k, ep), value: src) in videos.entries)
       // A browser forgets a picked file when the page closes.
-      if (!_shared(src) && !src.startsWith('blob:')) '$k/$ep': {'src': src, 'part': parts[(k, ep)]},
+      if (_kept(src)) '$k/$ep': {'src': src, 'part': parts[(k, ep)]},
+    for (final MapEntry(key: (k, ep), value: all) in mine.entries)
+      if (all.any(_kept)) 'mine/$k/$ep': {'all': [...all.where(_kept)]},
   };
+  static bool _kept(String src) => !_shared(src) && !src.startsWith('blob:');
   static bool _shared(String src) => RegExp('^(https?:|magnet:)').hasMatch(src);
 
   /// Puts back what [keep] gave. [here] is only passed when starting up.
@@ -662,9 +688,13 @@ class AppState extends ChangeNotifier {
     final local = here ?? keepHere();
     videos.clear();
     parts.clear();
-    for (final (id, v) in [...of('video'), for (final e in local.entries) (e.key.split('/'), e.value as Json)]) {
+    for (final (id, v) in [...of('video'), for (final e in local.entries) if (!e.key.startsWith('mine/')) (e.key.split('/'), e.value as Json)]) {
       videos[(id[0], int.parse(id[1]))] = v['src'];
       if (v['part'] != null) parts[(id[0], int.parse(id[1]))] = v['part'];
+    }
+    mine.clear();
+    for (final (id, v) in [...of('mine'), for (final e in local.entries) if (e.key.startsWith('mine/')) (e.key.split('/').skip(1).toList(), e.value as Json)]) {
+      (mine[(id[0], int.parse(id[1]))] ??= []).addAll([...v['all'] as List]);
     }
     // Changed in place, as an open player holds on to its box.
     final boxes = {for (final (id, v) in of('cover')) id[0]: v};

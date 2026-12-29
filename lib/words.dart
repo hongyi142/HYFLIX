@@ -81,7 +81,7 @@ const words = {
   'Skip intro': '跳过片头', 'Back 10 seconds': '后退 10 秒', 'Forward 10 seconds': '前进 10 秒', 'Position': '播放进度', 'Mute': '静音', 'Unmute': '取消静音', 'Volume': '音量', 'Full screen': '全屏', 'Leave full screen': '退出全屏',
   'Subtitles': '字幕', 'Quality': '画质', 'Speed': '速度', 'Audio': '音频', 'Subtitle size': '字幕大小', 'Timing': '时间调整', 'Show subtitles earlier': '字幕提前', 'Show subtitles later': '字幕延后', 'In sync': '已同步',
   'Can’t switch the audio right now': '暂时无法切换音频',
-  'Off': '关闭', 'English': '英文', '简体中文': '简体中文', 'Both': '双语', 'English and 简体中文': '英文和简体中文', 'Original': '原声', 'English dub': '英文配音', 'Auto': '自动', 
+  'Off': '关闭', 'English': '英文', '简体中文': '简体中文', 'Both': '双语', 'English and Chinese': '英文和中文', 'Original': '原声', 'English dub': '英文配音', 'Auto': '自动', 
 
   'Cover built-in subtitles': '遮盖内嵌字幕', 'Adds a black box, remembered for this show': '添加黑色遮盖框，并为本剧记住设置', 'Move or resize the box': '移动或调整遮盖框', 'Drag the box over the old subtitles': '把遮盖框拖到原字幕上', 'Darkness': '深浅', 'Darkness of the box': '遮盖框深浅', 'Resize the box': '调整遮盖框大小', 'Cover box. Arrow keys move it. Shift and arrow keys resize it.': '遮盖框。方向键移动，Shift 加方向键调整大小。',
   'Playing now': '正在播放', 'Play now': '立即播放', 'Watch credits': '看片尾', 'This movie won’t play right now': '这部电影暂时无法播放', 'This episode won’t play right now': '这一集暂时无法播放',
@@ -122,7 +122,7 @@ const words = {
   'All video sites are off. Torrents are used if they are on.': '所有视频网站都已关闭。若种子已开启，则只用种子。',
   'Luxury': '豪华资源', 'Jisu': '极速资源', 'Liangzi': '量子资源', 'Liangzi 2': '量子采集', 'Feifan': '非凡资源', 'Guangsu': '光速资源', 'Hongniu': '红牛资源', 'Zuida': '最大资源', 'Jinying': '金鹰资源', 'BaoFeng': '暴风资源', 'BDZY': '百度资源', 'Maoyan': '猫眼资源', 'Wujin': '无尽资源',
   // Choosing a video
-  'Choosing the best source': '正在选择最佳来源', 'Videos': '视频', 'Video': '视频', 'Paste a full link, starting with https://': '请粘贴完整链接，以 https:// 开头', 'Not in this video': '此视频没有', 'Change video': '更换视频', 'Choose a file': '选择文件', 'Link': '链接', 'Play link': '播放链接', 'Choose another video': '选择其他视频', 'Choose a video for this movie': '为这部电影选择视频', 'Choose a video for this episode': '为这一集选择视频',
+  'Choosing the best source': '正在选择最佳来源', 'Videos': '视频', 'Video': '视频', 'Paste a full link, starting with https://': '请粘贴完整链接，以 https:// 开头', 'Change video': '更换视频', 'Choose a file': '选择文件', 'Link': '链接', 'Play link': '播放链接', 'Choose another video': '选择其他视频', 'Choose a video for this movie': '为这部电影选择视频', 'Choose a video for this episode': '为这一集选择视频',
   // Torrents, TorBox and downloads
   'Play a file on this device, a direct link, a magnet link or a torrent file.': '播放本设备上的文件、直接链接、磁力链接或种子文件。',
   'Play a file on this device, a direct link or a magnet link.': '播放本设备上的文件、直接链接或磁力链接。',
@@ -176,5 +176,7 @@ const words = {
   'HYFLIX closes, updates and opens again.': 'HYFLIX 会关闭、更新，然后重新打开。', 'HYFLIX closes. Then drag the new one into Applications.': 'HYFLIX 会关闭。然后把新版拖到“应用程序”。', 'Android asks you to confirm. You stay signed in.': '安卓系统会请你确认，你会保持登录。',
   'Restart now': '立即重启', 'Open': '打开', 'Install': '安装', 'Couldn’t start the update. Try again.': '无法开始更新，请重试。', 'The file didn’t arrive in one piece. Try again.': '文件不完整，请重试。',
   'HYFLIX can’t change its own folder. Move the folder to Documents, then try again.': 'HYFLIX 无法更改自己的文件夹。请把文件夹移到“文档”，然后重试。',
-  'In this video': '视频自带', 'From the internet': '来自网络', 'Looking online': '正在网上查找', 'None found online': '网上没有找到', 'Can’t look online right now': '暂时无法上网查找',
+  'Style and timing': '样式和时间', 'Original audio': '原声音轨', 'Found online': '网上找到', 'Shown together': '同时显示', 'Looking for more…': '正在查找更多…', 'Looking for subtitles…': '正在查找字幕…', 'No subtitles for this video': '此视频没有字幕',
+  'Add a file or link': '添加文件或链接', 'File on this device': '本设备上的文件', 'On this device': '在本设备上', 'Downloaded': '已下载', 'Torrent': '种子',
+  'In this video': '视频自带', 'Can’t look online right now': '暂时无法上网查找',
 };

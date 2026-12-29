@@ -34,7 +34,22 @@ String clock(num s) {
   return h > 0 ? '$h:${m.toString().padLeft(2, '0')}:$z' : '$m:$z';
 }
 
-enum _Menu { none, subs, tune, eps }
+/// Reads a video's file name the way a person would: what sets this one apart from the
+/// others, without the [title], and its quality.
+(String, List<String>) versionOf(String file, String title) {
+  String plain(String x) => x.replaceAll(RegExp(r'[\s._()\[\]+]+'), ' ').trim();
+  bool has(String x) => RegExp('\\b(?:$x)\\b', caseSensitive: false).hasMatch(plain(file));
+  final size = has('2160p|4k|uhd') ? '4K' : const ['1080p', '720p', '480p'].where(has).firstOrNull;
+  var x = plain(file.replaceFirst(RegExp(r'\.(mkv|mp4|m4v|mov|webm|avi|ts|m3u8|torrent)$', caseSensitive: false), ''));
+  // The group that made it is named last, after the codec.
+  if (has('[xh] ?26[45]|hevc|av1|avc')) x = x.replaceFirst(RegExp(r'-\w+$'), '');
+  x = x.replaceFirst(RegExp('^${RegExp.escape(plain(title))}(?![a-z0-9])', caseSensitive: false), '');
+  x = x.replaceAll(RegExp(r'\b(?:(?:19|20)\d\d|s\d+ ?e\d+|2160p|1080p|720p|480p|4k|uhd|hdr(?:10)?|dv|dolby vision|[xh] ?26[45]|hevc|avc|av1|10 ?bit|(?:web-?dl|webrip|blu-?ray|bdrip|remux)|(?:ddp?|aac|ac3|eac3|dts(?:-hd)?|truehd|atmos)(?: ?\d \d)?)\b', caseSensitive: false), ' ');
+  x = x.replaceAll(RegExp(r'\s+'), ' ').replaceAll(RegExp(r'^[\s-]+|[\s-]+$'), '');
+  return (x.isEmpty ? title : x[0].toUpperCase() + x.substring(1), [?size, if (has('dv|dolby vision')) 'Dolby Vision' else if (has('hdr|hdr10')) 'HDR']);
+}
+
+enum _Menu { none, subs, tune, src, eps }
 
 enum _Head { normal, invite, end }
 
@@ -154,6 +169,16 @@ class _PlayerState extends State<Player> {
   /// Bumped whenever a lookup is left behind, so late answers are ignored.
   int _gen = 0;
 
+  /// Chosen just now, so it comes before a download too.
+  String? _pick;
+  double? _switchAt;
+
+  /// Taking sources out of the list.
+  bool _tidying = false;
+
+  /// Where the subtitles menu is.
+  bool _audioTab = false, _styling = false;
+
   /// Asked for something else than what's there.
   bool _anew = false;
 
@@ -165,7 +190,7 @@ class _PlayerState extends State<Player> {
 
   /// Nothing to control: no video chosen, or it didn't open.
   bool get off => engine == null || failed;
-  String? get video => _anew ? null : app.videoFor(widget.k, ep);
+  String? get video => _anew ? null : _pick ?? app.videoFor(widget.k, ep);
   int get at => eps.indexWhere((e) => e.n == ep);
   Episode? get after => at >= 0 && at + 1 < eps.length ? eps[at + 1] : null;
   bool get inParty => app.party?.k == widget.k && app.party!.live;
@@ -204,6 +229,8 @@ class _PlayerState extends State<Player> {
     _from = w == null || w.done ? 0 : w.p;
     next = true;
     _anew = false;
+    _pick = null;
+    _switchAt = null;
     _resetFlow();
     _load();
   }
@@ -326,8 +353,10 @@ class _PlayerState extends State<Player> {
   void _start(String url, {bool slow = false}) {
     _leaving = null;
     engine = newEngine()
+      ..startAt = _switchAt
       ..addListener(_moved)
       ..open(url, _from, slow: slow);
+    _switchAt = null;
     _sync();
   }
 
@@ -483,14 +512,11 @@ class _PlayerState extends State<Player> {
     setState(_sync);
   }
 
-  /// What the menu says under a language.
-  String? _subNote(String lang) {
-    final x = _net[lang], on = _subIn(lang);
-    if (on != null && !on.title.startsWith('HYFLIX ')) return 'In this video';
-    if (x == null) return engine == null || engine!.pictures.isEmpty ? null : 'From the internet';
-    if (x.looking) return 'Looking online';
-    if (on != null) return 'From the internet';
-    return x.failed ? 'Can’t look online right now' : 'None found online';
+  /// The ones showing. The usual choice stays as it is when this video only has part of it.
+  List<Track> get _showing {
+    if (_handIn case final x?) return [x];
+    final en = _subIn('en'), cn = _subIn('zh');
+    return switch (app.sub) { 'English' => [?en], '简体中文' => [?cn], 'Both' => {?en, ?cn}.toList(), _ => const [] };
   }
 
   /// The sound chosen by hand. It stays for the next episodes.
@@ -539,11 +565,11 @@ class _PlayerState extends State<Player> {
     on('volume', mute ? 0.0 : vol, () => e.volume(mute ? 0 : vol));
     on('delay', offset, () => e.delaySubs(offset));
     if (e.pictures.isEmpty) return;
-    final en = _subIn('en'), cn = _subIn('zh'), hand = _handIn;
-    for (final (lang, has, wants) in [('en', en, const ['English', 'Both']), ('zh', cn, const ['简体中文', 'Both'])]) {
-      if (hand == null && has == null && wants.contains(app.sub) && !_net.containsKey(lang)) _online(lang).ignore();
+    // The menu lists only what is there, so it looks for both.
+    for (final (lang, wants) in const [('en', ['English', 'Both']), ('zh', ['简体中文', 'Both'])]) {
+      if ((menu == _Menu.subs || _handIn == null && wants.contains(app.sub)) && _subIn(lang) == null && !_net.containsKey(lang)) _online(lang).ignore();
     }
-    final picks = hand != null ? [hand] : switch (app.sub) { 'English' => [?en], '简体中文' => [?cn], 'Both' => {?en, ?cn}.toList(), _ => <Track>[] };
+    final picks = _showing;
     on('subs', [for (final x in picks) x.id].join(','), () => e.pickSubs(picks.firstOrNull, picks.elementAtOrNull(1)));
     if (e.audios.length > 1) on('audio', _heard?.id, () => e.pickAudio(_heard));
     final want = const {'4K': 2160, '1080p': 1080, '720p': 720}[app.quality];
@@ -975,13 +1001,18 @@ class _PlayerState extends State<Player> {
     _note = Timer(const Duration(milliseconds: 2600), () => setState(() => note = ''));
   }
 
-  void open(_Menu m) => act(() => menu = menu == m ? _Menu.none : m);
+  void open(_Menu m) => act(() {
+    menu = menu == m ? _Menu.none : m;
+    _tidying = _audioTab = _styling = false;
+    if (menu == _Menu.subs) _sync();
+  });
 
   // ---------- Choosing what to play
 
   void use(String v) {
     _resetFlow();
-    app.videos[(widget.k, ep)] = v;
+    app.addSource(widget.k, ep, _pick = v);
+    // shortcut: a torrent picked again asks which file again. Keep the file per source if that gets annoying.
     app.parts.remove((widget.k, ep));
     app.found.remove((widget.k, ep));
     _anew = false;
@@ -993,15 +1024,36 @@ class _PlayerState extends State<Player> {
   void retry([bool choose = false]) => act(() {
     _from = _pct;
     _resetFlow();
+    _switchAt = null;
     if (choose || _auto) {
       app.videos.remove((widget.k, ep));
       app.parts.remove((widget.k, ep));
       app.found.remove((widget.k, ep));
+      _pick = null;
     }
     if (choose) _anew = true;
     final fresh = _auto && !choose;
     menu = _Menu.none;
     _load(!choose, fresh);
+  });
+
+  /// Another source, from the same place.
+  void _swapTo(String v) {
+    if (v == video && !failed) return act(() => menu = _Menu.none);
+    if (engine != null && engine!.dur > 0) _switchAt = t;
+    _from = _pct;
+    menu = _Menu.none;
+    use(v);
+  }
+
+  /// Asks for another one. What is there stays until it is chosen.
+  void _addSource() => act(() {
+    if (engine != null && engine!.dur > 0) _switchAt = t;
+    _from = _pct;
+    _resetFlow();
+    _anew = true;
+    menu = _Menu.none;
+    _load(false);
   });
 
   void party() {
@@ -1036,7 +1088,8 @@ class _PlayerState extends State<Player> {
   bool get _fills => (isDesktopOs || kIsWeb) && canFill;
 
   /// The subtitles on screen now.
-  String get _words => off || adjust || app.sub == 'Off' && _handIn == null ? '' : [for (final l in engine!.lines) if (l.trim().isNotEmpty) l.trim()].join('\n');
+  /// Once each: some Chinese subtitles carry the English line too.
+  String get _words => off || adjust || app.sub == 'Off' && _handIn == null ? '' : {for (final l in engine!.lines) for (final x in l.split('\n')) if (x.trim().isNotEmpty) x.trim()}.join('\n');
 
   // ---------- Cover box
 
@@ -1299,7 +1352,7 @@ class _PlayerState extends State<Player> {
                       ),
                     ),
                   ),
-                Positioned(left: pad, right: pad, bottom: small ? 14 : 32, child: _fade(small ? upSmall : up, small ? _bottomSmall() : _bottom(w))),
+                Positioned(left: pad, right: pad, bottom: small ? 14 : 32, child: _fade(small ? upSmall : up, small ? _bottomSmall(w) : _bottom(w))),
                 Positioned(left: pad, right: pad, bottom: small ? 58 : 106, child: _slideLine(small ? 14 : 15)),
                 if (intro && !adjust && _slide == null) Positioned(right: pad, bottom: small ? 104 : 172, child: Btn('Skip intro', icon: 'skip', look: Look.white, onTap: () => seek(engine!.intro!.$2))),
                 if (nextUp && !adjust && _slide == null) Positioned(right: pad, top: small ? 16 : null, bottom: small ? null : 172, child: _nextCard(small)),
@@ -1337,7 +1390,7 @@ class _PlayerState extends State<Player> {
     child: Container(width: s, height: s, alignment: Alignment.center, decoration: const BoxDecoration(shape: BoxShape.circle, color: white), child: Ic(playing ? 'pause' : 'play', size: z, color: ink)),
   );
 
-  Widget _label(String i, String t, _Menu m, {bool words = true}) => Tap(
+  Widget _label(String i, String t, _Menu m, {bool words = true, bool icon = true}) => Tap(
     r: 22,
     label: t,
     on: menu == m,
@@ -1345,9 +1398,9 @@ class _PlayerState extends State<Player> {
     child: AnimatedContainer(
       duration: ms(context, 150),
       height: 44,
-      padding: EdgeInsets.fromLTRB(12, 0, words ? 15 : 12, 0),
+      padding: EdgeInsets.fromLTRB(icon ? 12 : 14, 0, !icon ? 14 : words ? 15 : 12, 0),
       decoration: BoxDecoration(color: wash(menu == m ? .26 : 0), borderRadius: BorderRadius.circular(22)),
-      child: Row(mainAxisSize: MainAxisSize.min, spacing: 8, children: [Ic(i, size: 22), if (words) T(t, w: 600)]),
+      child: Row(mainAxisSize: MainAxisSize.min, spacing: 8, children: [if (icon) Ic(i, size: 22), if (words) T(t, w: 600)]),
     ),
   );
 
@@ -1403,7 +1456,7 @@ class _PlayerState extends State<Player> {
             _jump('f10', 52, 30),
             // TVs have their own volume buttons.
             if (w > 520 && !isTv) _icon(mute || vol == 0 ? 'mute' : 'vol', mute ? 'Unmute' : 'Mute', () => act(() => mute = !mute)),
-            if (w > 720 && !isTv)
+            if (w > 860 && !isTv)
               SizedBox(
                 width: 96,
                 child: _Line(mute ? 0 : vol / 100, (p) => act(() {
@@ -1412,8 +1465,9 @@ class _PlayerState extends State<Player> {
                 }), label: 'Volume'),
               ),
             const Spacer(),
-            _label('cc', 'Subtitles', _Menu.subs, words: w > 600),
-            _label('tune', 'Quality', _Menu.tune, words: w > 600),
+            _label('cc', 'Subtitles', _Menu.subs, words: w > 740),
+            _label('tune', 'Quality', _Menu.tune, words: w > 740),
+            _label('src', 'Sources', _Menu.src, words: w > 740),
             if (_fills) _icon('full', full ? 'Leave full screen' : 'Full screen', fullScreen, z: 24),
           ],
         ),
@@ -1421,10 +1475,10 @@ class _PlayerState extends State<Player> {
     ],
   );
 
-  Widget _bottomSmall() => Column(
+  Widget _bottomSmall(double w) => Column(
     children: [
       _scrub(z: 14),
-      Row(mainAxisAlignment: MainAxisAlignment.center, spacing: 12, children: [_label('cc', 'Subtitles', _Menu.subs), _label('tune', 'Quality', _Menu.tune), if (_fills) _icon('full', full ? 'Leave full screen' : 'Full screen', fullScreen, s: 44, z: 22)]),
+      FittedBox(fit: BoxFit.scaleDown, child: Row(spacing: w < 440 ? 0 : 12, children: [_label('cc', 'Subtitles', _Menu.subs, icon: w >= 440), _label('tune', 'Quality', _Menu.tune, icon: w >= 440), _label('src', 'Sources', _Menu.src, icon: w >= 440), if (_fills) _icon('full', full ? 'Leave full screen' : 'Full screen', fullScreen, s: 44, z: 22)])),
     ],
   );
 
@@ -1546,87 +1600,159 @@ class _PlayerState extends State<Player> {
     return title.isEmpty || title == writtenName(x, i) || !zh && RegExp('[\u4e00-\u9fff]').hasMatch(title) ? null : title;
   }
 
-  Widget _subsMenu() => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 16,
+  static const _line = Divider(height: 1, thickness: 1, indent: 12, endIndent: 12, color: Color(0x1fffffff));
+
+  /// One choice in a menu, with a tick at the end when it's on.
+  Widget _choice(String name, String? sub, bool on, VoidCallback onTap) => Tap(
+    r: 14,
+    on: on,
+    label: [tr(name), if (sub != null) tr(sub)].join(', '),
+    onTap: onTap,
+    child: Container(
+      constraints: const BoxConstraints(minHeight: 56),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      child: Row(
         children: [
           Expanded(
-            flex: 5,
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _head2('Subtitles'),
-                for (final v in const ['Off', 'English', '简体中文', 'Both'])
-                  OptionRow(v, v == app.sub && _handIn == null, () {
-                    _hand = null;
-                    app.update(() => app.sub = v);
-                  }, sub: switch (v) {
-                    'English' => _subNote('en'),
-                    '简体中文' => _subNote('zh'),
-                    'Both' => 'English and 简体中文',
-                    _ => null,
-                  }),
-                if (_own.isNotEmpty) _head2('In this video', 14),
-                for (final (i, x) in _own.indexed)
-                  OptionRow(writtenName(x, i), x.id == _handIn?.id, () {
-                    setState(() => _hand = x);
-                    _sync();
-                  }, sub: _titleOf(x)),
+                T(name, z: 17, w: 600, ls: -.01, lines: 1, c: on ? white : const Color(0xffdcdde2)),
+                if (sub != null) ...[const SizedBox(height: 2), T(sub, z: 14, c: grey, lines: 1)],
               ],
             ),
           ),
-          Expanded(
-            flex: 4,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _head2('Audio'),
-                for (final (i, x) in _sounds.indexed)
-                  OptionRow(soundName(x, i), x.id == _heard?.id, () => _hear(x).ignore(), sub: _soundNote(x)),
-                if (_sounds.isEmpty)
-                  for (final v in const ['Original', 'English dub']) OptionRow(v, v == app.audio, () => app.update(() => app.audio = v), sub: v == 'English dub' && !(engine?.audios ?? const []).any(isEnglish) ? 'Not in this video' : null),
-              ],
-            ),
-          ),
+          if (on) const SizedBox(width: 36, child: Align(alignment: Alignment.centerRight, child: Ic('check', size: 24, stroke: 2.4))),
         ],
       ),
-      // Only for those from the internet, which can be made for another cut of the video.
-      for (final (lang, name, wants) in const [('en', 'English', ['English', 'Both']), ('zh', '简体中文', ['简体中文', 'Both'])])
-        if (_net[lang] case final x? when _handIn == null && wants.contains(app.sub) && !x.looking && (x.failed || x.title.isNotEmpty && x.next != null))
-          Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: SizedBox(
-              width: double.infinity,
-              child: Btn(x.failed ? tx('Look for $name again', '重新查找$name字幕') : tx('Wrong timing? Try other $name subtitles', '时间不对？换一个$name字幕'), h: 44, onTap: () => setState(() => _online(lang).ignore())),
-            ),
-          ),
-      _head2('Subtitle size', 14),
-      _seg(subSizes.keys.toList(), app.subSize, (v) => app.subSize = v),
-      const SizedBox(height: 16),
-      Row(
-        children: [
-          const Expanded(child: T('Timing', w: 600)),
-          _icon('minus', 'Show subtitles earlier', () => setState(() => offset -= .5), s: 44, z: 20, k: 2.2, fill: wash(.1)),
-          SizedBox(width: 106, child: Semantics(liveRegion: true, child: T(offset == 0 ? 'In sync' : tx('${offset.abs()}s ${offset > 0 ? 'later' : 'earlier'}', '${offset > 0 ? '延后' : '提前'} ${offset.abs()} 秒'), z: 14, w: 600, a: TextAlign.center))),
-          _icon('plus', 'Show subtitles later', () => setState(() => offset += .5), s: 44, z: 20, k: 2.2, fill: wash(.1)),
-        ],
-      ),
-      const SizedBox(height: 12),
-      Row(
-        children: [
-          const Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [T('Cover built-in subtitles', w: 600), SizedBox(height: 2), T('Adds a black box, remembered for this show', z: 13, c: grey)]),
-          ),
-          const SizedBox(width: 14),
-          Switcher('Cover built-in subtitles', box.on, (v) => app.update(() => box.on = v)),
-        ],
-      ),
-      if (box.on) Padding(padding: const EdgeInsets.only(top: 10), child: SizedBox(width: double.infinity, child: Btn('Move or resize the box', h: 44, onTap: startAdjust))),
-    ],
+    ),
   );
+
+  Widget _subsMenu(bool small) {
+    // The close button of the small one sits in the corner.
+    final corner = EdgeInsets.only(right: small ? 44 : 0, bottom: 8);
+    if (_styling) {
+      return Column(
+        key: const ValueKey('style'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: corner,
+            child: Tap(
+              r: 14,
+              label: tx('Back to subtitles', '返回字幕'),
+              onTap: () => setState(() => _styling = false),
+              child: Container(height: 48, padding: const EdgeInsets.only(left: 6, right: 14), child: Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [const Ic('back', size: 22, stroke: 2.2), Flexible(child: h2('Style and timing', small ? 20 : 22))])),
+            ),
+          ),
+          ..._styleRows(),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(padding: corner, child: Seg(const ['Subtitles', 'Audio'], _audioTab ? 'Audio' : 'Subtitles', (v) => setState(() => _audioTab = v == 'Audio'), fill: true, r: 11, fs: 15, h: 40)),
+        for (final (i, x) in (_audioTab ? _soundRows() : _subRows()).indexed) ...[if (i > 0) _line, x],
+      ],
+    );
+  }
+
+  /// Only what can be heard in this video.
+  List<Widget> _soundRows() => [
+    for (final (i, x) in _sounds.indexed)
+      // On its own and without a name, a number says nothing.
+      _choice(_sounds.length == 1 && tongueOf(x).isEmpty ? 'Original audio' : soundName(x, i), _soundNote(x), x.id == _heard?.id, () => _hear(x).ignore()),
+    if (_sounds.isEmpty) engine == null || engine!.pictures.isEmpty ? _quiet('Loading') : _choice('Original audio', null, true, () {}),
+  ];
+
+  Widget _quiet(String t) => Container(height: 56, alignment: Alignment.centerLeft, padding: const EdgeInsets.symmetric(horizontal: 12), child: Semantics(liveRegion: true, child: T(t, z: 15, c: grey)));
+
+  /// Only what can be shown with this video.
+  List<Widget> _subRows() {
+    final en = _subIn('en'), cn = _subIn('zh'), now = _showing, own = _own;
+    final looking = _net.values.any((x) => x.looking), failed = [for (final MapEntry(:key, value: x) in _net.entries) if (x.failed && _subIn(key) == null) key];
+    void usual(String v) {
+      _hand = null;
+      app.update(() => app.sub = v);
+      _sync();
+    }
+
+    bool on(Track x) => now.length == 1 && now.first.id == x.id;
+    final all = [
+      for (final (i, x) in own.indexed)
+        _choice(writtenName(x, i), _titleOf(x) ?? 'In this video', on(x), () {
+          if (on(x)) return;
+          // The best of a language is kept for every video, another one only for this show.
+          if (x.id == en?.id) return usual('English');
+          if (x.id == cn?.id) return usual('简体中文');
+          setState(() => _hand = x);
+          _sync();
+        }),
+      for (final (v, x) in [('English', en), ('简体中文', cn)])
+        if (x != null && !own.contains(x)) _choice(v, 'Found online', on(x), () => on(x) ? null : usual(v)),
+      if (en != null && cn != null && en.id != cn.id) _choice('English and Chinese', 'Shown together', now.length == 2, () => usual('Both')),
+    ];
+    return [
+      if (all.isNotEmpty) _choice('Off', null, now.isEmpty, () => usual('Off')),
+      ...all,
+      if (engine == null || engine!.pictures.isEmpty)
+        _quiet('Loading')
+      else if (looking)
+        _quiet(all.isEmpty ? 'Looking for subtitles…' : 'Looking for more…')
+      else if (failed.isNotEmpty)
+        _choice('Try again', 'Can’t look online right now', false, () {
+          for (final x in failed) {
+            _online(x).ignore();
+          }
+          setState(() {});
+        })
+      else if (all.isEmpty)
+        _quiet('No subtitles for this video'),
+      Tap(
+        r: 14,
+        label: 'Style and timing',
+        onTap: () => setState(() => _styling = true),
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 12),
+          child: SizedBox(height: 56, child: Row(children: [Expanded(child: T('Style and timing', z: 16, w: 600, c: Color(0xffdcdde2))), Ic('next', size: 20, stroke: 2.2)])),
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _styleRows() => [
+    _head2('Subtitle size'),
+    _seg(subSizes.keys.toList(), app.subSize, (v) => app.subSize = v),
+    const SizedBox(height: 16),
+    Row(
+      children: [
+        const Expanded(child: T('Timing', w: 600)),
+        _icon('minus', 'Show subtitles earlier', () => setState(() => offset -= .5), s: 44, z: 20, k: 2.2, fill: wash(.1)),
+        SizedBox(width: 106, child: Semantics(liveRegion: true, child: T(offset == 0 ? 'In sync' : tx('${offset.abs()}s ${offset > 0 ? 'later' : 'earlier'}', '${offset > 0 ? '延后' : '提前'} ${offset.abs()} 秒'), z: 14, w: 600, a: TextAlign.center))),
+        _icon('plus', 'Show subtitles later', () => setState(() => offset += .5), s: 44, z: 20, k: 2.2, fill: wash(.1)),
+      ],
+    ),
+    // Only for those from the internet, which can be made for another cut of the video.
+    for (final (lang, name) in const [('en', 'English'), ('zh', '简体中文')])
+      if (_net[lang] case final x? when !x.looking && x.next != null && _showing.any((y) => y.title == x.title))
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: SizedBox(width: double.infinity, child: Btn(tx('Wrong timing? Try other $name subtitles', '时间不对？换一个$name字幕'), h: 44, onTap: () => setState(() => _online(lang).ignore()))),
+        ),
+    const SizedBox(height: 12),
+    Row(
+      children: [
+        const Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [T('Cover built-in subtitles', w: 600), SizedBox(height: 2), T('Adds a black box, remembered for this show', z: 13, c: grey)]),
+        ),
+        const SizedBox(width: 14),
+        Switcher('Cover built-in subtitles', box.on, (v) => app.update(() => box.on = v)),
+      ],
+    ),
+    if (box.on) Padding(padding: const EdgeInsets.only(top: 10), child: SizedBox(width: double.infinity, child: Btn('Move or resize the box', h: 44, onTap: startAdjust))),
+  ];
 
   Widget _tuneMenu() => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1638,13 +1764,122 @@ class _PlayerState extends State<Player> {
         Padding(padding: const EdgeInsets.only(left: 12, bottom: 4), child: T(engine == null || engine!.height == 0 ? 'Loading' : tx('${engine!.height}p, the only one in this video', '${engine!.height}p，此视频只有这一种'), w: 600)),
       _head2('Speed', 18),
       _seg(const ['0.75x', '1x', '1.25x', '1.5x', '2x'], app.speed, (v) => app.speed = v),
-      _head2('Video', 18),
-      Padding(
-        padding: const EdgeInsets.only(left: 12),
-        child: Row(spacing: 14, children: [Expanded(child: T(Uri.decodeComponent((video ?? '').split(RegExp(r'[\\/]')).last.split('?').first), raw: true, w: 600, lines: 2, h: 1.35)), Btn('Change', h: 44, label: 'Change video', onTap: () => retry(true))]),
-      ),
     ],
   );
+
+  /// What a source is called, and where it is.
+  (String, String) _source(String v) {
+    if (v.startsWith('blob:')) return ('File on this device', 'On this device');
+    final u = Uri.tryParse(v), web = v.startsWith('http');
+    if (v.startsWith('magnet:')) return (u?.queryParameters['dn'] ?? 'Torrent', 'Torrent');
+    var name = (web ? v.split('?').first : v).split(RegExp(r'[\\/]')).last;
+    try {
+      if (web) name = Uri.decodeComponent(name);
+    } catch (_) {} // Not a proper address, so it is shown as it is.
+    return (name.isEmpty ? u?.host ?? v : name, v == app.dl.ready(widget.k, ep)?.path ? 'Downloaded' : web ? u?.host ?? '' : isTorrent(v) ? 'Torrent' : 'On this device');
+  }
+
+  Widget _srcMenu(bool small) {
+    final now = video, own = app.sourcesFor(widget.k, ep), dl = app.dl.ready(widget.k, ep)?.path;
+    final all = {?dl, if (now != null && !own.contains(now)) now, ...own}.toList();
+    final edit = _tidying && own.any((v) => v != now);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // The close button of the small one sits in the corner.
+        Padding(
+          padding: EdgeInsets.only(left: 12, right: small ? 44 : 0, bottom: 8),
+          child: SizedBox(
+            height: 40,
+            child: Row(
+              children: [
+                Expanded(child: h2('Sources', small ? 20 : 22)),
+                if (own.any((v) => v != now))
+                  Tap(
+                    r: 20,
+                    label: edit ? 'Done' : 'Edit',
+                    onTap: () => setState(() => _tidying = !edit),
+                    child: Container(height: 40, alignment: Alignment.center, padding: const EdgeInsets.symmetric(horizontal: 12), child: T(edit ? 'Done' : 'Edit', z: 15, w: 600, c: const Color(0xffdcdde2))),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        for (final (i, v) in all.indexed) ...[
+          if (i > 0) _line,
+          _srcRow(v, v == now, edit, own.contains(v)),
+        ],
+        _line,
+        Tap(
+          r: 14,
+          label: 'Add a file or link',
+          onTap: _addSource,
+          child: const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 12),
+            child: SizedBox(height: 56, child: Row(children: [Expanded(child: T('Add a file or link', z: 16, w: 600, c: Color(0xffdcdde2))), SizedBox(width: 24, child: Center(child: Ic('plus', size: 20, stroke: 2.2, color: Color(0xffdcdde2))))])),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _srcRow(String v, bool on, bool edit, bool mine) {
+    final (file, place) = _source(v);
+    final (name, marks) = versionOf(file, title.name);
+    final h = engine?.height ?? 0;
+    // The one playing is known for sure.
+    final all = [...marks, if (marks.isEmpty && on && h > 0) h > 1400 ? '4K' : '${h}p'];
+    return Row(
+      children: [
+        Expanded(
+          child: Tap(
+            r: 14,
+            on: on,
+            label: [tr(name), ...all, if (on) tr('Playing now') else if (place.isNotEmpty) tr(place)].join(', '),
+            onTap: edit ? null : () => _swapTo(v),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 72),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        T(name, z: 17, w: 600, ls: -.01, lines: 1, c: on ? white : const Color(0xffdcdde2)),
+                        // Its full name, to be sure before it goes.
+                        if (edit && mine) ...[
+                          const SizedBox(height: 5),
+                          T(file, z: 13, c: grey, lines: 2, h: 1.35),
+                        ] else if (all.isNotEmpty || on || place.isNotEmpty) ...[
+                          const SizedBox(height: 5),
+                          Row(
+                            children: [
+                              for (final m in all)
+                                Container(
+                                  margin: const EdgeInsets.only(right: 6),
+                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                  decoration: BoxDecoration(border: Border.all(color: wash(.34)), borderRadius: BorderRadius.circular(4)),
+                                  child: T(m, z: 11, w: 700, ls: .02, c: const Color(0xffdcdde2)),
+                                ),
+                              if (on || place.isNotEmpty) Flexible(child: T(on ? 'Playing now' : place, z: 14, c: grey, lines: 1)),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (on) const SizedBox(width: 36, child: Align(alignment: Alignment.centerRight, child: Ic('check', size: 24, stroke: 2.4))),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (edit && mine && !on) Padding(padding: const EdgeInsets.only(right: 12), child: _icon('minus', tx('Remove $file', '移除 $file'), () => app.dropSource(widget.k, ep, v), s: 44, z: 18, k: 2.6, fill: wash(.14))),
+      ],
+    );
+  }
 
   Widget _epsMenu(bool small) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1689,7 +1924,7 @@ class _PlayerState extends State<Player> {
 
   Widget _menus(bool small, double w, double h) {
     final list = menu == _Menu.eps;
-    final body = switch (menu) { _Menu.subs => _subsMenu(), _Menu.tune => _tuneMenu(), _Menu.eps => _epsMenu(small), _ => null };
+    final body = switch (menu) { _Menu.subs => _subsMenu(small), _Menu.tune => _tuneMenu(), _Menu.src => _srcMenu(small), _Menu.eps => _epsMenu(small), _ => null };
     final pad = list ? 14.0 : small ? 18.0 : 20.0;
     final inner = body == null
         ? null
@@ -1721,7 +1956,7 @@ class _PlayerState extends State<Player> {
         child: Padding(
           padding: EdgeInsets.fromLTRB(40, 90, 40, list ? 40 : 158),
           child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: menu == _Menu.subs ? 500 : 440, maxHeight: 640),
+            constraints: BoxConstraints(maxWidth: 440, maxHeight: 640),
             child: Trap(child: inner),
           ),
         ),
@@ -1828,7 +2063,7 @@ class _PlayerState extends State<Player> {
                   const SizedBox(height: 12),
                   T(trouble.isNotEmpty ? tr(trouble) : engine?.needsApp ?? false ? tr('This browser can’t play this kind of video. The HYFLIX app can.') : tx('Check that the file or link still works, and that you’re online. Your place at ${clock(t)} is kept.', '请检查文件或链接是否有效，以及网络是否正常。你的进度 ${clock(t)} 已保留。'), z: 16, c: const Color(0xffd9dae0), h: 1.5, a: TextAlign.center),
                   const SizedBox(height: 24),
-                  Wrap(spacing: 12, runSpacing: 12, alignment: WrapAlignment.center, children: [Btn('Try again', look: Look.white, px: 28, onTap: retry), Btn('Choose another video', onTap: () => retry(true))]),
+                  Wrap(spacing: 12, runSpacing: 12, alignment: WrapAlignment.center, children: [Btn('Try again', look: Look.white, px: 28, onTap: retry), Btn('Sources', onTap: () => open(_Menu.src)), Btn('Choose another video', onTap: () => retry(true))]),
                 ],
               ),
             ),
@@ -1870,6 +2105,7 @@ class _PlayerState extends State<Player> {
                     children: [
                       Round('cc', 'Subtitles', () => open(_Menu.subs), s: 44),
                       Round('tune', 'Quality', () => open(_Menu.tune), s: 44),
+                      Round('src', 'Sources', () => open(_Menu.src), s: 44),
                       if (ep > 0) Round('eps', 'Episodes', () => open(_Menu.eps), s: 44),
                     ],
                   ),
