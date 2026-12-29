@@ -489,6 +489,10 @@ class AppState extends ChangeNotifier {
   final covers = <String, CoverBox>{};
   CoverBox coverFor(String k) => covers.putIfAbsent(k, () => CoverBox(on: cover));
 
+  /// Where the intro is in a show's episodes, in seconds, marked by the viewer.
+  /// [sure] once the start was looked at too: until then it is only taken to be 0.
+  final intros = <String, ({double from, double to, bool sure})>{};
+
   /// The file or link chosen for a movie or episode.
   final videos = <(String, int), String>{};
 
@@ -634,7 +638,7 @@ class AppState extends ChangeNotifier {
 
   // ---------- What is kept. One entry per thing, so devices can be merged.
 
-  static const kinds = {'list', 'folder', 'hist', 'video', 'mine', 'cover', 'set'};
+  static const kinds = {'list', 'folder', 'hist', 'video', 'mine', 'cover', 'intro', 'set'};
 
   /// When each title was put in My List, in milliseconds.
   final _listed = <String, int>{};
@@ -662,6 +666,7 @@ class AppState extends ChangeNotifier {
         if (all.any(_shared)) 'mine/$k/$ep': {'all': [...all.where(_shared)]},
       for (final MapEntry(key: k, value: b) in covers.entries)
         if (b.changed(cover)) 'cover/$k': {'on': b.on, 'w': b.w, 'h': b.h, 'y': b.y, 'dark': b.dark},
+      for (final MapEntry(key: k, value: x) in intros.entries) 'intro/$k': {'from': x.from, 'to': x.to, 'sure': x.sure},
       'set': _settings(),
     };
   }
@@ -695,6 +700,10 @@ class AppState extends ChangeNotifier {
     mine.clear();
     for (final (id, v) in [...of('mine'), for (final e in local.entries) if (e.key.startsWith('mine/')) (e.key.split('/').skip(1).toList(), e.value as Json)]) {
       (mine[(id[0], int.parse(id[1]))] ??= []).addAll([...v['all'] as List]);
+    }
+    intros.clear();
+    for (final (id, v) in of('intro')) {
+      intros[id[0]] = (from: (v['from'] as num).toDouble(), to: (v['to'] as num).toDouble(), sure: v['sure'] == true);
     }
     // Changed in place, as an open player holds on to its box.
     final boxes = {for (final (id, v) in of('cover')) id[0]: v};

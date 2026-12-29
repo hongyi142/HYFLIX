@@ -61,6 +61,10 @@ const _paths = <String, String>{
       '<path d="M4 9V4.500h4.500M20 9V4.500h-4.500M4 15v4.500h4.500M20 15v4.500h-4.500"/>',
   'skip':
       '<path d="M6 5v14l10-7z" fill="currentColor"/><path d="M18.500 5v14"/>',
+  'out':
+      '<path d="M18 5v14M4 12h10M10 8l4 4-4 4"/>',
+  'trim':
+      '<path d="M8 4H5v16h3M16 4h3v16h-3M12 8v8"/>',
   'send':
       '<path d="M12 19V5M6 11l6-6 6 6"/>',
   'x':

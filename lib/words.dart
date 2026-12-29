@@ -78,6 +78,7 @@ const words = {
   'Message the party': '给大家发消息', 'Message': '发消息', 'Send': '发送', 
 
   // Player
+  'Intro ends here': '片头到此结束', 'Saved for this show': '已为本剧保存', 'Adjust': '调整', 'Adjust intro': '调整片头', 'Used for every episode': '用于每一集', 'Intro starts': '片头开始', 'Intro ends': '片头结束',
   'Skip intro': '跳过片头', 'Back 10 seconds': '后退 10 秒', 'Forward 10 seconds': '前进 10 秒', 'Position': '播放进度', 'Mute': '静音', 'Unmute': '取消静音', 'Volume': '音量', 'Full screen': '全屏', 'Leave full screen': '退出全屏',
   'Subtitles': '字幕', 'Quality': '画质', 'Speed': '速度', 'Audio': '音频', 'Subtitle size': '字幕大小', 'Timing': '时间调整', 'Show subtitles earlier': '字幕提前', 'Show subtitles later': '字幕延后', 'In sync': '已同步',
   'Can’t switch the audio right now': '暂时无法切换音频',
@@ -103,6 +104,7 @@ const words = {
   'Add your TorBox key': '添加 TorBox 密钥', 'Key': '密钥', 'Your key is saved to your account.': '密钥已保存到你的账号。', 'Replace': '更换', 'Replace TorBox key': '更换 TorBox 密钥', 'Connect TorBox': '连接 TorBox', 'Needs a key from your TorBox account.': '需要你 TorBox 账号中的密钥。', 'Add key': '添加密钥',
   // Sources
   'Sources': '来源',
+  'Chinese VOD': '中文点播', 'Finding sources…': '正在查找来源…',
   'Choose where videos come from. If the first one has nothing, the next one is tried.': '选择优先从哪里找视频。前一个没有时，会自动尝试下一个。',
   'Default source': '默认来源', 'Automatic': '自动', 'Video sites': '视频网站',
   'Video sites for Chinese titles, torrents for other titles.': '国产内容优先用视频网站，其他内容优先用种子。',

@@ -173,6 +173,10 @@ class _PlayerState extends State<Player> {
   String? _pick;
   double? _switchAt;
 
+  List<TorrentSource> _torrentChoices = [];
+  String? _vodChoice, _vodNow;
+  Object? _choiceRequest;
+
   /// Taking sources out of the list.
   bool _tidying = false;
 
@@ -194,7 +198,19 @@ class _PlayerState extends State<Player> {
   int get at => eps.indexWhere((e) => e.n == ep);
   Episode? get after => at >= 0 && at + 1 < eps.length ? eps[at + 1] : null;
   bool get inParty => app.party?.k == widget.k && app.party!.live;
-  bool get intro => !off && engine!.intro != null && t >= engine!.intro!.$1 && t < engine!.intro!.$2 - 1;
+  /// The intro the video marks itself, otherwise the one the viewer marked for the show.
+  (double, double)? get opening {
+    final x = ep == 0 ? null : app.intros[widget.k];
+    return engine?.intro ?? (x == null ? null : (x.from, x.to));
+  }
+
+  bool get intro => !off && engine!.dur > 0 && opening != null && t >= opening!.$1 && t < opening!.$2 - 1;
+
+  /// Skipping by itself waits until the start was set, as a scene can come before the intro.
+  bool get _surely => engine?.intro != null || (app.intros[widget.k]?.sure ?? false);
+
+  /// Asked for early in an episode, while nothing is known yet.
+  bool get _canMark => ep > 0 && !off && engine!.dur > 0 && opening == null && t >= 5 && t < 300;
 
   /// Offered from the credits when the video marks them, otherwise for the last seconds.
   double get outro => engine?.credits ?? dur - 10;
@@ -231,6 +247,9 @@ class _PlayerState extends State<Player> {
     _anew = false;
     _pick = null;
     _switchAt = null;
+    _torrentChoices = [];
+    _vodChoice = _vodNow = null;
+    _choiceRequest = null;
     _resetFlow();
     _load();
   }
@@ -238,6 +257,9 @@ class _PlayerState extends State<Player> {
   /// A new engine for each video, so nothing carries over from the last one.
   void _load([bool find = true, bool fresh = false]) {
     _shut();
+    _peek?.cancel();
+    _peek = null;
+    trim = _marked = false;
     _was.clear();
     _catchUp = 0;
     _over = false;
@@ -246,7 +268,8 @@ class _PlayerState extends State<Player> {
       // A browser can only play torrents through TorBox, so they have to be on.
       trouble = torrentsOff;
     } else if (video case final v?) {
-      _auto = app.found.containsKey((widget.k, ep));
+      _auto = v == app.found[(widget.k, ep)] && v != app.videos[(widget.k, ep)];
+      if (_auto && _pick == null && !isTorrent(v)) _vodNow = v;
       isTorrent(v) ? _find(v).ignore() : _start(v);
     } else if (find && !_anew) {
       _lookup(fresh: fresh);
@@ -264,6 +287,7 @@ class _PlayerState extends State<Player> {
       if (hit == null) return setState(() => searching = false);
       searching = false;
       _auto = true;
+      _vodNow = hit.isVod ? hit.src : null;
       _startFlow([hit.src, ...hit.more], hit.thenVod, hit.files);
     }, onError: (_) {
       if (mounted && gen == _gen) setState(() => searching = false);
@@ -333,6 +357,7 @@ class _PlayerState extends State<Player> {
     _fileHints.clear();
     _tries = 0;
     _auto = true;
+    _vodNow = hit.src;
     app.found[(widget.k, ep)] = hit.src;
     if (isTorrent(hit.src)) {
       _find(hit.src).ignore();
@@ -377,8 +402,9 @@ class _PlayerState extends State<Player> {
       }
       // A whole season in one torrent also covers the other episodes.
       final v = videosIn(f.files);
+      final links = _auto ? app.found : app.videos;
       for (final e in eps) {
-        if (e.n != n && numbered(v, e, title.seasons) != null) app.videos.putIfAbsent((widget.k, e.n), () => src);
+        if (e.n != n && numbered(v, e, title.seasons) != null) links.putIfAbsent((widget.k, e.n), () => src);
       }
       _start(url, slow: true);
     } catch (e) {
@@ -581,7 +607,7 @@ class _PlayerState extends State<Player> {
 
   @override
   void dispose() {
-    for (final x in [_clock, _hide, _note, _drag, _tap, _skip]) {
+    for (final x in [_clock, _hide, _note, _drag, _tap, _skip, _peek]) {
       x?.cancel();
     }
     app.removeListener(_changed);
@@ -616,6 +642,8 @@ class _PlayerState extends State<Player> {
 
   /// What to remember. Stopping in the credits counts as finished.
   double get _reached {
+    // The picture is only showing where the intro is.
+    if (trim && dur > 0) return (_trimFrom / dur * 100).clamp(0, 100).toDouble();
     final e = engine;
     return e != null && e.dur > 0 && (e.ended || e.credits != null && t >= e.credits!) ? 100 : _pct;
   }
@@ -652,7 +680,7 @@ class _PlayerState extends State<Player> {
     }
     // In case the app is stopped from outside.
     if (_watched % 30 == 0) _keepPlace();
-    if (app.skipIntros && intro && !inParty) return seek(engine!.intro!.$2);
+    if (app.skipIntros && intro && _surely && !inParty) return seek(opening!.$2);
     if (nextUp && t >= leaveAt && _leads) go(after!.n);
   }
 
@@ -1005,7 +1033,24 @@ class _PlayerState extends State<Player> {
     menu = menu == m ? _Menu.none : m;
     _tidying = _audioTab = _styling = false;
     if (menu == _Menu.subs) _sync();
+    if (menu == _Menu.src && _choiceRequest == null && _torrentChoices.isEmpty && _vodChoice == null) {
+      _findChoices().ignore();
+    }
   });
+
+  Future<void> _findChoices() async {
+    final request = _choiceRequest = Object(), n = ep, movie = title;
+    final (torrents, vod) = await (
+      resolveTorrentChoices(movie, n),
+      Future<SourceHit?>.sync(() => findVodSource(movie, n)).onError((_, _) => null),
+    ).wait;
+    if (!mounted || _choiceRequest != request) return;
+    setState(() {
+      _torrentChoices = torrents;
+      _vodChoice = vod?.src;
+      _choiceRequest = null;
+    });
+  }
 
   // ---------- Choosing what to play
 
@@ -1023,27 +1068,50 @@ class _PlayerState extends State<Player> {
   /// Keeps the place, so the next choice carries on from here.
   void retry([bool choose = false]) => act(() {
     _from = _pct;
+    final picked = _pick, hint = _fileHints[picked];
     _resetFlow();
+    if (!choose && _auto && picked != null) {
+      if (hint != null) _fileHints[picked] = hint;
+      menu = _Menu.none;
+      return _load();
+    }
     _switchAt = null;
-    if (choose || _auto) {
+    if (choose) {
       app.videos.remove((widget.k, ep));
+    }
+    if (choose || _auto) {
       app.parts.remove((widget.k, ep));
       app.found.remove((widget.k, ep));
       _pick = null;
     }
-    if (choose) _anew = true;
+    if (choose) {
+      _anew = true;
+      _pick = null;
+    }
     final fresh = _auto && !choose;
     menu = _Menu.none;
     _load(!choose, fresh);
   });
 
   /// Another source, from the same place.
-  void _swapTo(String v) {
+  void _swapTo(String v, {TorrentSource? torrent, bool vod = false, bool mine = false}) {
     if (v == video && !failed) return act(() => menu = _Menu.none);
     if (engine != null && engine!.dur > 0) _switchAt = t;
     _from = _pct;
     menu = _Menu.none;
-    use(v);
+    if (mine) return use(v);
+    _resetFlow();
+    final key = (widget.k, ep);
+    app.parts.remove(key);
+    if (v != app.dl.ready(widget.k, ep)?.path) {
+      app.found[key] = v;
+      _vodNow = vod ? v : null;
+      if (torrent != null && torrent.file.isNotEmpty) _fileHints[v] = torrent.file;
+    }
+    _pick = v;
+    _anew = false;
+    act(_load);
+    keys.requestFocus();
   }
 
   /// Asks for another one. What is there stays until it is chosen.
@@ -1089,7 +1157,7 @@ class _PlayerState extends State<Player> {
 
   /// The subtitles on screen now.
   /// Once each: some Chinese subtitles carry the English line too.
-  String get _words => off || adjust || app.sub == 'Off' && _handIn == null ? '' : {for (final l in engine!.lines) for (final x in l.split('\n')) if (x.trim().isNotEmpty) x.trim()}.join('\n');
+  String get _words => off || adjust || app.sub == 'Off' && _handIn == null || trim ? '' : {for (final l in engine!.lines) for (final x in l.split('\n')) if (x.trim().isNotEmpty) x.trim()}.join('\n');
 
   // ---------- Cover box
 
@@ -1116,11 +1184,116 @@ class _PlayerState extends State<Player> {
     if (_paused) engine?.play();
   });
 
+  // ---------- Marking the intro
+
+  /// Just marked, so it can still be changed or undone.
+  bool _marked = false;
+
+  /// Setting where the intro starts and ends.
+  bool trim = false;
+  double _cutFrom = 0, _cutTo = 0;
+
+  /// How much of the video the strip covers, where the viewer was, and where a drag has got to.
+  double _span = 180, _trimFrom = 0, _raw = 0;
+
+  /// The end the arrow keys move.
+  bool _atEnd = false;
+  Timer? _peek;
+
+  void markIntro() {
+    if (!_canMark) return;
+    final to = t;
+    app.update(() => app.intros[widget.k] = (from: 0, to: to, sure: false));
+    act(() => _marked = true);
+    keys.requestFocus();
+  }
+
+  void _unmark() {
+    app.update(() => app.intros.remove(widget.k));
+    act(() => _marked = false);
+    keys.requestFocus();
+  }
+
+  /// The message has been up long enough. The buttons go with it.
+  void _markedDone() {
+    setState(() => _marked = false);
+    if (playing && menu == _Menu.none) hide();
+  }
+
+  void startTrim() {
+    final x = app.intros[widget.k];
+    if (x == null || off) return;
+    setState(() {
+      _paused = playing;
+      _trimFrom = t;
+      engine!.pause();
+      _cutFrom = x.from;
+      _cutTo = math.min(x.to, dur);
+      _span = math.min(dur, math.max(180, _cutTo + 60));
+      _atEnd = _marked = false;
+      trim = true;
+      menu = _Menu.none;
+    });
+    engine!.seek(_cutFrom);
+    keys.requestFocus();
+  }
+
+  void _cut(bool end, double to) {
+    setState(() {
+      _atEnd = end;
+      end ? _cutTo = to.clamp(math.min(_cutFrom + 3, _span), _span) : _cutFrom = to.clamp(0, math.max(0, _cutTo - 3));
+    });
+    // A drag moves many times a second, more than a video can follow.
+    _peek ??= Timer(const Duration(milliseconds: 150), () {
+      _peek = null;
+      if (trim && !off) engine!.seek(_atEnd ? _cutTo : _cutFrom);
+    });
+  }
+
+  void endTrim({bool drop = false}) {
+    _peek?.cancel();
+    _peek = null;
+    app.update(() => drop ? app.intros.remove(widget.k) : app.intros[widget.k] = (from: _cutFrom, to: _cutTo, sure: true));
+    act(() {
+      trim = false;
+      if (off) return;
+      engine!.seek(_trimFrom);
+      if (_paused) engine!.play();
+    });
+    keys.requestFocus();
+  }
+
+  /// Left and right move an end, down changes to the other one, up goes to the buttons.
+  KeyEventResult _trimKey(LogicalKeyboardKey k, bool press) {
+    if (k == LogicalKeyboardKey.escape) {
+      if (press) endTrim();
+      return KeyEventResult.handled;
+    }
+    if (!keys.hasPrimaryFocus) {
+      if (k != LogicalKeyboardKey.arrowDown) return KeyEventResult.ignored;
+      keys.requestFocus();
+      return KeyEventResult.handled;
+    }
+    if (k == LogicalKeyboardKey.arrowLeft || k == LogicalKeyboardKey.arrowRight) {
+      _cut(_atEnd, (_atEnd ? _cutTo : _cutFrom) + (k == LogicalKeyboardKey.arrowLeft ? -1 : 1));
+    } else if (k == LogicalKeyboardKey.arrowDown) {
+      if (press) _cut(!_atEnd, _atEnd ? _cutFrom : _cutTo);
+    } else if (k == LogicalKeyboardKey.arrowUp) {
+      if (press) land(inside: keys.enclosingScope);
+    } else if (isOk(k)) {
+      if (press) endTrim();
+    } else {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
   /// What Back does on a TV before it leaves: puts away whatever is on top.
-  bool get _backs => isTv && !off && (menu != _Menu.none || adjust || nextUp);
+  bool get _backs => isTv && !off && (menu != _Menu.none || adjust || trim || nextUp);
   void _back() {
     if (menu != _Menu.none) return act(() => menu = _Menu.none);
     if (adjust) return endAdjust();
+    if (trim) return endTrim();
     if (nextUp) act(() => next = false);
   }
 
@@ -1160,7 +1333,7 @@ class _PlayerState extends State<Player> {
       return KeyEventResult.handled;
     }
     if (isOk(k)) {
-      if (press) intro ? seek(engine!.intro!.$2) : nextUp ? go(after!.n) : toggle();
+      if (press) intro ? seek(opening!.$2) : nextUp ? go(after!.n) : toggle();
       return KeyEventResult.handled;
     }
     return null;
@@ -1173,8 +1346,10 @@ class _PlayerState extends State<Player> {
     if (isTv) {
       // Android sends Back again as a request to leave, so the key itself does nothing.
       if (k == LogicalKeyboardKey.goBack) return KeyEventResult.ignored;
+      if (trim && !off) return _trimKey(k, press);
       if (_remote(k, press) case final done?) return done;
     }
+    if (trim && !off) return _trimKey(k, press);
     if (adjust) {
       final (dx, dy) = switch (k) {
         LogicalKeyboardKey.arrowUp => (0.0, 1.0),
@@ -1278,11 +1453,11 @@ class _PlayerState extends State<Player> {
       final w = b.maxWidth, h = b.maxHeight;
       // The picture keeps its shape; the cover box belongs to it, not the window.
       final shape = engine?.aspect ?? 16 / 9, vw = math.min(w, h * shape), vh = vw / shape, vx = (w - vw) / 2, vy = (h - vh) / 2;
-      final up = (show || menu != _Menu.none) && !adjust && !off && _slide == null && !_fast, upSmall = up && menu == _Menu.none;
+      final up = (show || menu != _Menu.none) && !adjust && !trim && !off && _slide == null && !_fast, upSmall = up && menu == _Menu.none;
       final pad = small ? math.max(MediaQuery.paddingOf(context).left, w < 700 ? 20.0 : 56.0) : 40.0;
       final cover = Rect.fromLTWH(vx + vw * (50 - box.w / 2) / 100, vy + vh * (100 - box.y - box.h) / 100, vw * box.w / 100, vh * box.h / 100);
       return MouseRegion(
-        cursor: up || adjust || off ? MouseCursor.defer : SystemMouseCursors.none,
+        cursor: up || adjust || trim || off ? MouseCursor.defer : SystemMouseCursors.none,
         onHover: (e) {
           if (e.kind != PointerDeviceKind.mouse || _hidAt != null && (e.position - _hidAt!).distance < 24) return;
           _hidAt = null;
@@ -1313,7 +1488,7 @@ class _PlayerState extends State<Player> {
                 height: small ? h * .5 : 170,
                 child: _fade(_fast || (small ? upSmall : up), const Scrim([(0, Color(0xb8000000)), (1, Color(0x00000000))], down: true)),
               ),
-              Positioned(left: 0, right: 0, bottom: 0, height: small ? h * .6 : 320, child: _fade(_slide != null || (small ? upSmall : up), const Scrim([(0, Color(0xe0000000)), (.12, Color(0xe0000000)), (.5, Color(0x80000000)), (1, Color(0x00000000))]))),
+              Positioned(left: 0, right: 0, bottom: 0, height: small ? h * .6 : 320, child: _fade(_slide != null || trim || (small ? upSmall : up), const Scrim([(0, Color(0xe0000000)), (.12, Color(0xe0000000)), (.5, Color(0x80000000)), (1, Color(0x00000000))]))),
               if (!off && engine!.buffering && !(small && upSmall)) Center(child: SizedBox.square(dimension: 44, child: CircularProgressIndicator(strokeWidth: 3, color: white, semanticsLabel: tr('Loading')))),
               if (!off) ..._cues(small, w),
               if (!off) _subtitles(small, up, h, cover),
@@ -1354,18 +1529,152 @@ class _PlayerState extends State<Player> {
                   ),
                 Positioned(left: pad, right: pad, bottom: small ? 14 : 32, child: _fade(small ? upSmall : up, small ? _bottomSmall(w) : _bottom(w))),
                 Positioned(left: pad, right: pad, bottom: small ? 58 : 106, child: _slideLine(small ? 14 : 15)),
-                if (intro && !adjust && _slide == null) Positioned(right: pad, bottom: small ? 104 : 172, child: Btn('Skip intro', icon: 'skip', look: Look.white, onTap: () => seek(engine!.intro!.$2))),
-                if (nextUp && !adjust && _slide == null) Positioned(right: pad, top: small ? 16 : null, bottom: small ? null : 172, child: _nextCard(small)),
+                Positioned(right: pad, bottom: small ? 104 : 172, child: _introSlot(up && menu == _Menu.none)),
+                if (nextUp && !adjust && !trim && _slide == null) Positioned(right: pad, top: small ? 16 : null, bottom: small ? null : 172, child: _nextCard(small)),
               ],
               _menus(small, w, h),
               _noteBar(small ? 74 : 112),
               if (adjust) ..._adjuster(small, cover, vw, vh),
+              if (trim && !off) ..._trimmer(small, pad),
             ],
           ),
         ),
       );
     },
   );
+
+  // Intro
+
+  /// One place for all of it, so each takes over from the one before.
+  Widget _introSlot(bool up) {
+    final Widget child;
+    if (adjust || trim || _slide != null) {
+      child = const SizedBox();
+    } else if (_marked) {
+      child = _Marked(key: const ValueKey('marked'), onAdjust: inParty ? null : startTrim, onUndo: _unmark, onDone: _markedDone);
+    } else if (intro) {
+      child = Row(
+        key: const ValueKey('skip'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (up && engine!.intro == null && !inParty) ...[Round('trim', 'Adjust intro', startTrim), const SizedBox(width: 10)],
+          Btn('Skip intro', icon: 'skip', look: Look.white, onTap: () => seek(opening!.$2)),
+        ],
+      );
+    } else if (up && _canMark) {
+      child = Btn('Intro ends here', key: const ValueKey('mark'), icon: 'out', look: Look.glass, onTap: markIntro);
+    } else {
+      child = const SizedBox();
+    }
+    return AnimatedSwitcher(
+      duration: ms(context, 250),
+      switchInCurve: settle,
+      layoutBuilder: (now, before) => Stack(alignment: Alignment.centerRight, children: [for (final x in before) IgnorePointer(child: ExcludeFocus(child: x)), ?now]),
+      transitionBuilder: (child, a) => FadeTransition(opacity: a, child: ScaleTransition(scale: Tween(begin: .94, end: 1.0).animate(a), alignment: Alignment.centerRight, child: child)),
+      child: child,
+    );
+  }
+
+  List<Widget> _trimmer(bool small, double pad) => [
+    // Nothing else reacts meanwhile.
+    const Positioned.fill(child: ModalBarrier(dismissible: false)),
+    Positioned(
+      left: pad,
+      right: pad,
+      bottom: small ? 16 : 32,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    T('Adjust intro', z: small ? 19 : 24, w: 700, ls: -.02, lines: 1),
+                    const SizedBox(height: 2),
+                    const T('Used for every episode', z: 15, c: Color(0xffdcdde2), lines: 1),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Btn('Remove', px: 22, onTap: () => endTrim(drop: true)),
+              const SizedBox(width: 10),
+              Btn('Done', look: Look.white, px: 24, onTap: endTrim),
+            ],
+          ),
+          const SizedBox(height: 12),
+          LayoutBuilder(
+            builder: (context, b) {
+              // Room at both sides for a finger on the handles.
+              const edge = 44.0, top = 26.0;
+              final w = math.max(1.0, b.maxWidth - edge * 2), h = small ? 44.0 : 56.0;
+              final x0 = edge + _cutFrom / _span * w, x1 = edge + _cutTo / _span * w;
+              return SizedBox(
+                height: top + h,
+                child: Stack(
+                  children: [
+                    Positioned(left: edge - 22, right: edge - 22, top: top + 3, bottom: 3, child: DecoratedBox(decoration: BoxDecoration(color: wash(.2), borderRadius: BorderRadius.circular(10)))),
+                    Positioned(
+                      left: x0,
+                      width: math.max(0, x1 - x0),
+                      top: top,
+                      bottom: 0,
+                      child: DecoratedBox(decoration: BoxDecoration(color: wash(.3), border: const Border.symmetric(horizontal: BorderSide(color: white, width: 3)))),
+                    ),
+                    Positioned(left: x0 - edge, width: edge, top: 0, bottom: 0, child: _handle(false, top, w)),
+                    Positioned(left: x1, width: edge, top: 0, bottom: 0, child: _handle(true, top, w)),
+                  ],
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    ),
+  ];
+
+  Widget _handle(bool end, double top, double w) {
+    final at = end ? _cutTo : _cutFrom, side = end ? Alignment.centerLeft : Alignment.centerRight;
+    const r = Radius.circular(11);
+    return Semantics(
+      slider: true,
+      label: tr(end ? 'Intro ends' : 'Intro starts'),
+      value: clock(at),
+      increasedValue: clock(at + 1),
+      decreasedValue: clock(at - 1),
+      onIncrease: () => _cut(end, at + 1),
+      onDecrease: () => _cut(end, at - 1),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.resizeLeftRight,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTap: () => _cut(end, at),
+          onHorizontalDragStart: (_) => _raw = at,
+          onHorizontalDragUpdate: (d) => _cut(end, _raw += d.delta.dx / w * _span),
+          child: Column(
+            children: [
+              SizedBox(height: top, child: Align(alignment: side, child: ExcludeSemantics(child: _time(clock(at), 44, a: end ? TextAlign.left : TextAlign.right)))),
+              Expanded(
+                child: Align(
+                  alignment: side,
+                  child: Container(
+                    width: 22,
+                    height: double.infinity,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: white, borderRadius: end ? const BorderRadius.horizontal(right: r) : const BorderRadius.horizontal(left: r)),
+                    // The one the arrow keys move has the darker grip.
+                    child: Container(width: 3, height: 20, decoration: BoxDecoration(color: ink.withValues(alpha: end == _atEnd ? .9 : .35), borderRadius: BorderRadius.circular(2))),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   // Buttons
 
@@ -1781,7 +2090,17 @@ class _PlayerState extends State<Player> {
 
   Widget _srcMenu(bool small) {
     final now = video, own = app.sourcesFor(widget.k, ep), dl = app.dl.ready(widget.k, ep)?.path;
-    final all = {?dl, if (now != null && !own.contains(now)) now, ...own}.toList();
+    final torrents = {for (final x in _torrentChoices) x.src: x};
+    final vod = now != null && now == _vodNow ? now : _vodChoice;
+    final currentTorrent = _auto && now != null && now != vod && !torrents.containsKey(now);
+    final all = {
+      if (currentTorrent) now,
+      ...torrents.keys.take(currentTorrent ? 2 : 3),
+      ?vod,
+      ?dl,
+      if (now != null && !own.contains(now)) now,
+      ...own,
+    }.toList();
     final edit = _tidying && own.any((v) => v != now);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1807,8 +2126,10 @@ class _PlayerState extends State<Player> {
         ),
         for (final (i, v) in all.indexed) ...[
           if (i > 0) _line,
-          _srcRow(v, v == now, edit, own.contains(v)),
+          _srcRow(v, v == now, edit, own.contains(v), torrent: torrents[v], vod: v == vod),
         ],
+        if (_choiceRequest != null)
+          const Padding(padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10), child: T('Finding sources…', z: 14, c: grey)),
         _line,
         Tap(
           r: 14,
@@ -1823,20 +2144,26 @@ class _PlayerState extends State<Player> {
     );
   }
 
-  Widget _srcRow(String v, bool on, bool edit, bool mine) {
+  Widget _srcRow(String v, bool on, bool edit, bool mine, {TorrentSource? torrent, bool vod = false}) {
     final (file, place) = _source(v);
-    final (name, marks) = versionOf(file, title.name);
+    final (name, marks) = vod ? ('Chinese VOD', <String>[]) : versionOf(torrent != null && torrent.name.isNotEmpty ? torrent.name : file, title.name);
+    final provider = vod ? '' : torrent != null && torrent.provider.isNotEmpty ? torrent.provider : place;
     final h = engine?.height ?? 0;
     // The one playing is known for sure.
-    final all = [...marks, if (marks.isEmpty && on && h > 0) h > 1400 ? '4K' : '${h}p'];
+    final quality = torrent?.quality ?? '';
+    final all = [
+      if (const {'4K', '1080p', '720p', '480p'}.contains(quality) && !marks.contains(quality)) quality,
+      ...marks,
+      if (quality.isEmpty && marks.isEmpty && on && h > 0) h > 1400 ? '4K' : '${h}p',
+    ];
     return Row(
       children: [
         Expanded(
           child: Tap(
             r: 14,
             on: on,
-            label: [tr(name), ...all, if (on) tr('Playing now') else if (place.isNotEmpty) tr(place)].join(', '),
-            onTap: edit ? null : () => _swapTo(v),
+            label: [tr(name), ...all, if (on) tr('Playing now') else if (provider.isNotEmpty) tr(provider)].join(', '),
+            onTap: edit ? null : () => _swapTo(v, torrent: torrent, vod: vod, mine: mine),
             child: Container(
               constraints: const BoxConstraints(minHeight: 72),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -1852,7 +2179,7 @@ class _PlayerState extends State<Player> {
                         if (edit && mine) ...[
                           const SizedBox(height: 5),
                           T(file, z: 13, c: grey, lines: 2, h: 1.35),
-                        ] else if (all.isNotEmpty || on || place.isNotEmpty) ...[
+                        ] else if (all.isNotEmpty || on || provider.isNotEmpty) ...[
                           const SizedBox(height: 5),
                           Row(
                             children: [
@@ -1863,7 +2190,7 @@ class _PlayerState extends State<Player> {
                                   decoration: BoxDecoration(border: Border.all(color: wash(.34)), borderRadius: BorderRadius.circular(4)),
                                   child: T(m, z: 11, w: 700, ls: .02, c: const Color(0xffdcdde2)),
                                 ),
-                              if (on || place.isNotEmpty) Flexible(child: T(on ? 'Playing now' : place, z: 14, c: grey, lines: 1)),
+                              if (on || provider.isNotEmpty) Flexible(child: T(on ? 'Playing now' : provider, z: 14, c: grey, lines: 1)),
                             ],
                           ),
                         ],
@@ -2253,6 +2580,92 @@ class _CopyBtnState extends State<_CopyBtn> {
       copyInvite();
       setState(() => done = true);
     },
+  );
+}
+
+/// Says the intro was saved, and leaves by itself after three seconds.
+class _Marked extends StatefulWidget {
+  const _Marked({super.key, required this.onAdjust, required this.onUndo, required this.onDone});
+  final VoidCallback? onAdjust;
+  final VoidCallback onUndo, onDone;
+  @override
+  State<_Marked> createState() => _MarkedState();
+}
+
+class _MarkedState extends State<_Marked> with SingleTickerProviderStateMixin {
+  // The time to read it stays the same with less motion.
+  late final _left = AnimationController(vsync: this, duration: const Duration(seconds: 3), animationBehavior: AnimationBehavior.preserve)
+    ..addStatusListener((s) {
+      if (s == AnimationStatus.completed && mounted) widget.onDone();
+    });
+  bool _over = false, _in = false;
+
+  /// Waits while someone is about to press something in it.
+  void _run() => _over || _in || MediaQuery.accessibleNavigationOf(context) ? _left.stop() : _left.forward();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _run();
+  }
+
+  @override
+  void dispose() {
+    _left.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    onEnter: (_) {
+      _over = true;
+      _run();
+    },
+    onExit: (_) {
+      _over = false;
+      _run();
+    },
+    child: Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onFocusChange: (x) {
+        _in = x;
+        _run();
+      },
+      child: Glass(
+        r: 26,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 4, 6, 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ExcludeSemantics(
+                child: SizedBox.square(
+                  dimension: 26,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Positioned.fill(
+                        child: AnimatedBuilder(
+                          animation: _left,
+                          builder: (_, _) => CircularProgressIndicator(value: 1 - _left.value, strokeWidth: 2, color: white, backgroundColor: wash(.25)),
+                        ),
+                      ),
+                      const Ic('tick', size: 16, stroke: 2.2),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Semantics(liveRegion: true, child: const T('Saved for this show', w: 600)),
+              const SizedBox(width: 8),
+              if (widget.onAdjust != null) Btn('Adjust', look: Look.bare, h: 44, px: 14, onTap: widget.onAdjust),
+              Btn('Undo', look: Look.bare, h: 44, px: 14, onTap: widget.onUndo),
+            ],
+          ),
+        ),
+      ),
+    ),
   );
 }
 

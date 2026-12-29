@@ -26,6 +26,7 @@ export type Addon = { name: string; base: string };
 export const ADDONS: Addon[] = [
   { name: "Torrentio", base: "https://torrentio.strem.fun" },
   { name: "TorrentsDB", base: "https://torrentsdb.com" },
+  { name: "Comet", base: "https://comet.feels.legal" },
 ];
 
 /** What the app is looking for: one title, and the episode of it. */
@@ -215,8 +216,13 @@ export function torrentsIn(body: Any, source: string): Torrent[] {
   for (const s of Array.isArray(body?.streams) ? body.streams : []) {
     if (!s || typeof s !== "object") continue;
     const title = `${s.title ?? s.description ?? ""}`.trim(), name = `${s.name ?? ""}`.trim(), filename = `${s.behaviorHints?.filename ?? ""}`.trim();
-    const infoHash = `${s.infoHash ?? ""}`.trim().toLowerCase(), raw = `${s.url ?? ""}`.trim();
-    const url = /^https?:\/\//i.test(raw) ? raw : null;
+    const raw = `${s.url ?? ""}`.trim();
+    const embeddedHash = raw.match(/^torrent:\/\/([a-f0-9]{40})(?:[/?#]|$)/i)?.[1]
+      ?? (raw.startsWith("magnet:") ? raw.match(/[?&]xt=urn:btih:([a-f0-9]{40})(?:&|$)/i)?.[1] : undefined);
+    const infoHash = (`${s.infoHash ?? ""}`.trim() || embeddedHash || "").toLowerCase();
+    // Comet is used for discovery. Its informational links aren't videos.
+    if (source === "Comet" && !/^[a-f0-9]{40}$/.test(infoHash)) continue;
+    const url = source !== "Comet" && /^https?:\/\//i.test(raw) ? raw : null;
     if (!infoHash && !url) continue;
     const full = `${title} ${name} ${filename}`;
     const seed = title.match(/(?:👤|👥)\s*(\d+)/) ?? title.match(/seeders?:?\s*(\d+)/i) ?? full.match(/(?:👤|👥)\s*(\d+)/);

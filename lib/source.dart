@@ -9,7 +9,7 @@ import 'torrent.dart';
 
 /// A playable link: a direct video URL or a magnet link.
 class SourceHit {
-  const SourceHit(this.src, {this.more = const [], this.thenVod = false, this.files = const {}});
+  const SourceHit(this.src, {this.more = const [], this.thenVod = false, this.files = const {}, this.isVod = false});
   final String src;
 
   /// Other torrent links to try, in order, if [src] fails to play.
@@ -20,7 +20,10 @@ class SourceHit {
 
   /// The add-on's file name for each link, when it named one. Tells the right film from the rest of a pack.
   final Map<String, String> files;
+  final bool isVod;
 }
+
+typedef TorrentSource = ({String src, String name, String file, String quality, String provider});
 
 /// How many add-on links are tried before falling back to the video sites.
 const maxSourceTries = 2;
@@ -102,6 +105,15 @@ Future<SourceHit?> resolveVodSource(Title t, int ep, {bool fresh = false}) async
   return r.tryOne(r.vod);
 }
 
+/// The best three releases the player can offer for this title or episode.
+Future<List<TorrentSource>> resolveTorrentChoices(Title t, int ep) async {
+  try {
+    return await _Resolver(t, ep, false).torrentChoices(3, forMenu: true);
+  } catch (_) {
+    return [];
+  }
+}
+
 class _Resolver {
   _Resolver(this.t, this.ep, this.fresh) : e = ep == 0 ? null : episodesOf(t.k).elementAtOrNull(ep - 1);
   final Title t;
@@ -138,29 +150,42 @@ class _Resolver {
       if (fresh) 'fresh': '1',
     });
     final url = d['url'];
-    return url is String && url.isNotEmpty && fetchable(url) ? SourceHit(url) : null;
+    return url is String && url.isNotEmpty && fetchable(url) ? SourceHit(url, isVod: true) : null;
   }
 
   Future<SourceHit?> torrents({required bool thenVod}) async {
-    if (!torrentsOn) return null;
+    final pick = await torrentChoices(maxSourceTries);
+    if (pick.isEmpty) return null;
+    return SourceHit(
+      pick.first.src,
+      more: [for (final x in pick.skip(1)) x.src],
+      thenVod: thenVod,
+      files: {for (final x in pick) if (x.file.isNotEmpty) x.src: x.file},
+    );
+  }
+
+  Future<List<TorrentSource>> torrentChoices(int limit, {bool forMenu = false}) async {
     final e = this.e;
+    if (!torrentsOn || (forMenu && !t.isMovie && e == null)) return [];
     final d = await api.source({
       'page': 'torrents',
       'k': t.k,
+      'name': t.name,
+      'orig': '${t.j['orig'] ?? ''}',
       'type': t.isMovie ? 'movie' : 'tv',
       if (e != null) ...{'season': '${e.season}', 'episode': '${e.inSeason}'},
       if (fresh) 'fresh': '1',
     });
     final list = d['streams'];
-    if (list is! List) return null;
+    if (list is! List) return [];
     final streams = [for (final s in list.whereType<Json>()) s];
     // A direct link from an add-on needs no TorBox.
-    final direct = <String>[], hashed = <Json>[];
+    final direct = <Json>[], hashed = <Json>[];
     for (final s in streams) {
       final url = '${s['url'] ?? ''}';
       if (fetchable(url)) {
-        if (!direct.contains(url)) direct.add(url);
-      } else if ('${s['infoHash'] ?? ''}'.isNotEmpty) {
+        direct.add(s);
+      } else if ('${s['infoHash'] ?? ''}'.isNotEmpty && (!forMenu || !usesTorBox || app.torboxKey.isNotEmpty)) {
         hashed.add(s);
       }
     }
@@ -174,20 +199,17 @@ class _Resolver {
         ..addAll(first)
         ..addAll(rest);
     }
-    final links = <String>[...direct], files = <String, String>{};
-    for (final s in hashed) {
-      final src = magnetOf(s), file = '${s['filename'] ?? ''}'.trim();
-      if (!links.contains(src)) links.add(src);
-      if (file.isNotEmpty) files[src] = file;
+    final picks = <TorrentSource>[], seen = <String>{};
+    for (final s in [...direct, ...hashed]) {
+      final url = '${s['url'] ?? ''}', hash = '${s['infoHash'] ?? ''}'.toLowerCase();
+      final src = fetchable(url) ? url : magnetOf(s);
+      if (!seen.add(hash.isEmpty ? src : hash)) continue;
+      final file = '${s['filename'] ?? ''}'.trim();
+      final release = '${s['title'] ?? ''}'.split('\n').first.trim();
+      picks.add((src: src, file: file, name: file.isEmpty ? release : file, quality: '${s['quality'] ?? ''}', provider: '${s['source'] ?? ''}'));
+      if (picks.length == limit) break;
     }
-    final pick = links.take(maxSourceTries).toList();
-    if (pick.isEmpty) return null;
-    final hints = <String, String>{};
-    for (final x in pick) {
-      final f = files[x];
-      if (f != null) hints[x] = f;
-    }
-    return SourceHit(pick.first, more: pick.skip(1).toList(), thenVod: thenVod, files: hints);
+    return picks;
   }
 
   Future<SourceHit?> tryOne(Future<SourceHit?> Function() f) async {

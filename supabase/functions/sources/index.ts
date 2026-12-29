@@ -262,7 +262,7 @@ async function torrents(p: URLSearchParams, ctx: Ctx, fresh: boolean) {
     imdb = await cached(ctx, `imdb:${k}:${SHAPE}`, 30 * DAY, false, () => tmdbImdb(k), (x) => !!x);
   }
   if (!imdb) return { imdb: "", streams: [] };
-  const key = `tor:${imdb}:${type}:${s}:${e}:${SHAPE}`;
+  const key = `tor:${imdb}:${type}:${s}:${e}:${SHAPE}:${ADDONS.map((a) => a.name).join(",")}`;
   return cached(ctx, key, 15 * MIN, fresh, async () => {
     const info = /^[mt]\d{1,9}$/.test(k)
       ? await cached(ctx, `meta:${k}:${SHAPE}`, 30 * DAY, false, () => tmdbMeta(k), (x) => !!(x.en || x.zh))
