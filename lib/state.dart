@@ -103,9 +103,12 @@ class CoverBox {
 }
 
 class Toast {
-  Toast(this.text, [this.undo, this.file]);
+  Toast(this.text, [this.undo, this.file, this.does = 'Undo']);
   final String text;
+
+  /// What the button does, and what it says.
   final VoidCallback? undo;
+  final String does;
 
   /// A title just put in My List, that can go straight into a folder from here.
   final String? file;
@@ -239,6 +242,8 @@ class Downloads extends ChangeNotifier {
   }
 
   Download? of(String k, int ep) => items.where((x) => x.k == k && x.ep == ep).firstOrNull;
+  /// Whether other episodes come from the same place.
+  bool shared(Download d) => items.any((x) => x != d && x.k == d.k && x.src == d.src);
   Download? ready(String k, int ep) => items.where((x) => x.k == k && x.ep == ep && x.st == Dl.ready && x.path.isNotEmpty).firstOrNull;
 
   void add(String k, int ep, String src, [String? part]) {
@@ -786,7 +791,7 @@ class AppState extends ChangeNotifier {
     });
   }
 
-  void say(String text, [VoidCallback? undo]) => toast.value = Toast(text, undo);
+  void say(String text, [VoidCallback? undo, String does = 'Undo']) => toast.value = Toast(text, undo, null, does);
 
   void leaveParty() {
     room.close();

@@ -345,6 +345,44 @@ void main() {
     await finish(t);
   });
 
+  testWidgets('a show asks which episodes to download', (t) async {
+    await start(t, sizes['desktop']!);
+    app.dl.set([]);
+    app.hist.removeWhere((w) => w.k == 't95480');
+    app.videos[('t95480', 1)] = 'https://x.test/1.mp4';
+    openTitle(nav.currentContext!, 't95480');
+    await t.pump(const Duration(seconds: 1));
+    await t.pump(const Duration(seconds: 1));
+    await t.tap(find.bySemanticsLabel('Download'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    // The next one is chosen already.
+    expect(find.text('Download S1, E1'), findsOneWidget);
+    await t.tap(find.text('Whole season'));
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('Download 20 episodes'), findsOneWidget);
+    await t.tap(find.text('Next 5'));
+    await t.pump(const Duration(seconds: 1));
+    await t.tap(find.text('Download 5 episodes'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    // Only the first has a video, so the rest are asked for together.
+    expect(app.dl.items.map((d) => d.ep), [1]);
+    expect(find.text('Choose a video for 4 episodes'), findsOneWidget);
+    await t.enterText(find.byType(TextField).hitTestable(), 'magnet:?xt=urn:btih:abc');
+    app.torrents = 'TorBox';
+    await t.tap(find.text('Download link'));
+    await t.pump(const Duration(seconds: 1));
+    await t.pump(const Duration(seconds: 1));
+    expect(app.dl.items.map((d) => d.ep), [1, 2, 3, 4, 5]);
+    expect((app.dl.shared(app.dl.items[0]), app.dl.shared(app.dl.items[1])), (false, true));
+    // One video can't stand for all of them.
+    expect(partFor(const [Part(0, 'Dark.S01E03.mkv', 1)], 't95480', 3, null, pack: true).id, 0);
+    expect(() => partFor(const [Part(0, 'Dark.S01E03.mkv', 1)], 't95480', 4, null, pack: true), throwsA(isA<Trouble>()));
+    app.dl.set([]);
+    await finish(t);
+  });
+
   for (final (cn, MapEntry(key: size0, value: size)) in [for (final cn in [false, true]) for (final e in sizes.entries) (cn, e)]) {
     final name = '$size0${cn ? ' in Chinese' : ''}';
     testWidgets('every screen fits on $name', (t) async {

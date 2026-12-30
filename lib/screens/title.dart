@@ -6,8 +6,9 @@ import '../shell.dart';
 import '../source.dart';
 import '../state.dart';
 import '../ui.dart';
-import '../fetch.dart' show wrongWith;
+import '../fetch.dart' show isTorrent, wrongWith;
 import 'choose.dart';
+import 'episodes.dart';
 import 'home.dart';
 import 'party.dart';
 import 'trailer.dart';
@@ -23,27 +24,27 @@ class _TitlePageState extends State<TitlePage> {
   Title get t => titleOf(widget.k);
 
   /// Episodes by season, or in tens. Long runs and long seasons go in fifties, and more than ten of anything get a wider step first.
-  List<_Part> get parts {
+  List<Run> get parts {
     final eps = episodesOf(widget.k);
     if (t.seasons < 2) return _runs(eps, eps.length > 100 ? 50 : 10);
     return _widen([
       for (final s in {for (final e in eps) e.season})
         () {
           final own = eps.where((e) => e.season == s).toList();
-          return _Part(tx('Season $s', '第 $s 季'), own, own.length > 50 ? _runs(own, 50) : const [], season: true);
+          return Run(tx('Season $s', '第 $s 季'), own, own.length > 50 ? _runs(own, 50) : const [], season: true);
         }(),
     ]);
   }
 
-  static List<_Part> _runs(List<Episode> eps, int step) => _widen([
+  static List<Run> _runs(List<Episode> eps, int step) => _widen([
     for (var i = 0; i < eps.length; i += step)
       () {
         final some = eps.sublist(i, (i + step).clamp(0, eps.length));
-        return _Part(_span(some.first.inSeason, some.last.inSeason), some, const []);
+        return Run(_span(some.first.inSeason, some.last.inSeason), some, const []);
       }(),
   ]);
 
-  static List<_Part> _widen(List<_Part> all) => all.length <= 10
+  static List<Run> _widen(List<Run> all) => all.length <= 10
       ? all
       : [
           for (var i = 0; i < all.length; i += 10)
@@ -51,7 +52,7 @@ class _TitlePageState extends State<TitlePage> {
               final some = all.sublist(i, (i + 10).clamp(0, all.length)), a = some.first.eps.first, b = some.last.eps.last;
               if (some.length == 1) return some.first;
               final seasons = some.first.season, name = seasons ? _span(a.season, b.season) : _span(a.inSeason, b.inSeason);
-              return _Part(seasons ? tx('Seasons $name', '第 $name 季') : name, [for (final p in some) ...p.eps], some, season: seasons);
+              return Run(seasons ? tx('Seasons $name', '第 $name 季') : name, [for (final p in some) ...p.eps], some, season: seasons);
             }(),
         ];
 
@@ -62,8 +63,8 @@ class _TitlePageState extends State<TitlePage> {
   int _deep = 0;
 
   /// The part being shown, after the wider ones it is in.
-  List<_Part> get path {
-    final n = _at ?? app.resume(widget.k)?.ep ?? 1, way = <_Part>[];
+  List<Run> get path {
+    final n = _at ?? app.resume(widget.k)?.ep ?? 1, way = <Run>[];
     for (var level = parts; level.isNotEmpty; level = way.last.parts) {
       way.add(level.where((p) => p.eps.any((e) => e.n == n)).firstOrNull ?? level.first);
     }
@@ -80,12 +81,48 @@ class _TitlePageState extends State<TitlePage> {
   /// The part under the picture needs the title's own page.
   Widget _load(Widget Function() done) => Load({'page': 'title', 'k': widget.k}, wait: const Waiting(hero: false), (_, _) => done());
 
+  /// A movie starts at once. A show asks which episodes.
   Future<void> download() async {
-    final ep = t.isMovie ? 0 : (app.resume(widget.k)?.ep ?? 1), had = app.dl.of(widget.k, ep) != null;
+    if (t.isMovie || episodesOf(widget.k).isEmpty) return _one(t.isMovie ? 0 : (app.resume(widget.k)?.ep ?? 1));
+    final eps = await chooseEpisodes(context, widget.k);
+    if (!mounted || eps == null || eps.isEmpty) return;
+    eps.length == 1 ? await _one(eps.single) : _several(eps);
+  }
+
+  static void _seeDownloads() {
+    app.showDownloads.value++;
+    goTo(nav.currentContext!, Section.library);
+  }
+
+  /// Those with a video already start, then one page asks for the rest.
+  void _several(List<int> eps) {
+    void said(int n, int left) => app.say(
+      [if (n > 0) tx('Downloading ${episodes(n)}', '正在下载 $n 集'), if (left > 0) tx('${episodes(left)} still ${left == 1 ? 'needs' : 'need'} a video', '还有 $left 集需要视频')].join(tx('. ', '，')),
+      n > 0 ? _seeDownloads : null,
+      'See downloads',
+    );
+    final need = <int>[];
+    for (final ep in eps) {
+      final src = app.videoFor(widget.k, ep);
+      src != null && wrongWith(src) == null ? app.dl.add(widget.k, ep, src, app.parts[(widget.k, ep)]) : need.add(ep);
+    }
+    if (need.length < eps.length) said(eps.length - need.length, need.length);
+    if (need.isEmpty) return;
+    Navigator.of(context).push(pageRoute(ChooseDownload(widget.k, need.first, many: need.length, (src) {
+      final got = isTorrent(src) ? need : [need.first];
+      for (final ep in got) {
+        app.dl.add(widget.k, ep, src);
+      }
+      said(got.length, need.length - got.length);
+    }))).ignore();
+  }
+
+  Future<void> _one(int ep) async {
+    final had = app.dl.of(widget.k, ep) != null;
     final what = ep == 0 ? t.name : '${t.name} ${epShort(widget.k, ep)}';
     void add(String src, [String? part]) {
       app.dl.add(widget.k, ep, src, part);
-      app.say(tx('Downloading $what', '正在下载 $what'));
+      app.say(tx('Downloading $what', '正在下载 $what'), _seeDownloads, 'See downloads');
     }
 
     if (had) return app.say(tx('$what is already in Downloads', '$what 已在下载中'));
@@ -136,7 +173,10 @@ class _TitlePageState extends State<TitlePage> {
     ),
   );
 
-  bool get _have => app.dl.of(widget.k, t.isMovie ? 0 : (app.resume(widget.k)?.ep ?? 1)) != null;
+  bool get _have {
+    final eps = episodesOf(widget.k);
+    return t.isMovie ? app.dl.of(widget.k, 0) != null : eps.isNotEmpty && eps.every((e) => app.dl.of(widget.k, e.n) != null);
+  }
 
   String get _play {
     final w = app.resume(widget.k);
@@ -428,7 +468,7 @@ class _TitlePageState extends State<TitlePage> {
               ),
           ],
         ),
-        child: _Strip(
+        child: Strip(
           d == 0 ? parts : way[d - 1].parts,
           now.name,
           (p) => setState(() {
@@ -444,7 +484,7 @@ class _TitlePageState extends State<TitlePage> {
     );
   }
 
-  Widget _menu(List<_Part> all, String now, ValueChanged<_Part> pick) => Builder(
+  Widget _menu(List<Run> all, String now, ValueChanged<Run> pick) => Builder(
     builder: (c) => Btn(now, trail: 'chev', h: 44, label: tx('Showing $now. Choose episodes', '当前为 $now，点击选择剧集'), onTap: () => choose(c, 'Episodes', [for (final p in all) (p.name, null)], now, (v) => pick(all.firstWhere((p) => p.name == v)))),
   );
 
@@ -480,21 +520,21 @@ class _TitlePageState extends State<TitlePage> {
 }
 
 /// Some episodes in a row, and the smaller parts they split into.
-class _Part {
-  const _Part(this.name, this.eps, this.parts, {this.season = false});
+class Run {
+  const Run(this.name, this.eps, this.parts, {this.season = false});
   final String name;
   final List<Episode> eps;
-  final List<_Part> parts;
+  final List<Run> parts;
   final bool season;
   String get spoken => season ? name : tx('Episodes $name', '第 $name 集');
 }
 
 /// Choices in a row. The chosen one is always in view, also when the row has to scroll.
-class _Strip extends StatefulWidget {
-  const _Strip(this.all, this.now, this.pick, {super.key, this.back, this.inside});
-  final List<_Part> all;
+class Strip extends StatefulWidget {
+  const Strip(this.all, this.now, this.pick, {super.key, this.back, this.inside});
+  final List<Run> all;
   final String now;
-  final ValueChanged<_Part> pick;
+  final ValueChanged<Run> pick;
 
   /// Goes back to the wider ranges.
   final VoidCallback? back;
@@ -502,10 +542,10 @@ class _Strip extends StatefulWidget {
   /// The season these are in, shown beside the arrow.
   final String? inside;
   @override
-  State<_Strip> createState() => _StripState();
+  State<Strip> createState() => _StripState();
 }
 
-class _StripState extends State<_Strip> {
+class _StripState extends State<Strip> {
   final _keys = <String, GlobalKey>{};
 
   void _show() => WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -521,7 +561,7 @@ class _StripState extends State<_Strip> {
   }
 
   @override
-  void didUpdateWidget(_Strip was) {
+  void didUpdateWidget(Strip was) {
     super.didUpdateWidget(was);
     if (was.now != widget.now) _show();
   }

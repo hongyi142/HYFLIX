@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart' hide Title;
 import 'api.dart';
 import 'data.dart';
+import 'penguin.dart';
 import 'ui.dart';
 
 /// Shows [done] once the server has answered [q], and says so when it can't.
@@ -67,12 +68,25 @@ class Offline extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Center(
     child: Padding(
-      padding: const EdgeInsets.fromLTRB(24, 140, 24, 60),
+      padding: const EdgeInsets.fromLTRB(24, 110, 24, 60),
       child: Semantics(
         liveRegion: true,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            // Looks out of a round window, so it never ends in mid-air.
+            Container(
+              width: 190,
+              height: 190,
+              clipBehavior: Clip.antiAlias,
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xff520812), Color(0xff1a060b)]),
+              ),
+              alignment: Alignment.bottomCenter,
+              child: const SizedBox(height: 168, child: Penguin()),
+            ),
+            const SizedBox(height: 22),
             T('Can’t load titles', z: Fit(context).phone ? 22 : 28, w: 700, ls: -.015, a: TextAlign.center),
             const SizedBox(height: 12),
             const T('Check your internet connection, then try again.', z: 17, c: mute, a: TextAlign.center),

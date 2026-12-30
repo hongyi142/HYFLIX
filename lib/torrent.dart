@@ -154,7 +154,7 @@ class Direct {
     }
     try {
       final id = await _add(d.src, key, dir.path, true, stop);
-      final files = await _files(id, stop, const Duration(minutes: 5)), want = partFor(files, d.k, d.ep, d.part);
+      final files = await _files(id, stop, const Duration(minutes: 5)), want = partFor(files, d.k, d.ep, d.part, pack: app.dl.shared(d));
       _saving[key] = want.id;
       _only(id, files, want.id);
       d
@@ -318,7 +318,7 @@ class TorBox {
   }
 
   /// A link to the right file, once TorBox has all of it.
-  Future<String> link(String src, String k, int ep, String? part, {String? hint, Duration patience = const Duration(seconds: 25)}) async {
+  Future<String> link(String src, String k, int ep, String? part, {String? hint, bool pack = false, Duration patience = const Duration(seconds: 25)}) async {
     if (kIsWeb) return _linkWeb(src, k, ep, part, patience, hint: hint);
     final id = await _add(src), since = Stopwatch()..start();
     while (true) {
@@ -327,7 +327,7 @@ class TorBox {
       if (t is List) t = t.firstOrNull;
       files = [for (final f in t is Map ? t['files'] as List? ?? const [] : const []) Part(f['id'], f['name'] ?? '', f['size'] ?? 0)];
       if (files.isNotEmpty) {
-        final want = partFor(files, k, ep, part, hint: hint);
+        final want = partFor(files, k, ep, part, hint: hint, pack: pack);
         if (t['download_finished'] == true && t['download_present'] != false) {
           // TorBox takes the key in the address here, and answers with a link that doesn't contain it.
           final url = await _ask('torrents/requestdl', q: {'token': key, 'torrent_id': '$id', 'file_id': '${want.id}'});
