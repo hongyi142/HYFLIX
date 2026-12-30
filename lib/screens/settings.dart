@@ -206,7 +206,7 @@ class _SettingsState extends State<Settings> {
   );
 
   Widget _list(Fit f) {
-    final vals = {'Account': app.email, 'Playback': kIsWeb ? '' : app.quality, 'Sources': app.sourceOrder, 'Subtitles': app.sub, 'Filters': app.advancedFilters ? 'Advanced' : 'Modern', 'Add-ons': app.bangumi || app.flying ? [if (app.bangumi) 'Bangumi', if (app.flying) tr('Danmu')].join(', ') : 'Off', 'Downloads': app.dlQuality, 'Language': app.language};
+    final vals = {'Account': app.email, 'Playback': kIsWeb ? '' : app.quality, 'Sources': app.sourceOrder, 'Subtitles': app.sub, 'Filters': app.advancedFilters ? 'Advanced' : 'Modern', 'Add-ons': app.bangumi || app.danmu ? [if (app.bangumi) 'Bangumi', if (app.danmu) tr('Danmu')].join(', ') : 'Off', 'Downloads': app.dlQuality, 'Language': app.language};
     return _group([
       for (final n in _sections)
         Tap(
@@ -495,8 +495,8 @@ class _SettingsState extends State<Settings> {
       const T('Extras from other services. HYFLIX works the same without them.', z: 16, w: 400, c: mute, h: 1.5),
       const SizedBox(height: 20),
       Load(const {'page': 'bangumi'}, wait: spare, fail: (_) => spare, (context, d) => titlesIn(d['items']).isEmpty ? spare : card(titlesIn(d['items']))),
-      if (!kIsWeb) const SizedBox(height: 16),
-      if (!kIsWeb) _addon(f, 'Danmu', 'Shows viewers’ comments flying over the video. Best for Chinese shows, and not every video has them.', _home('Top Trending Series'), app.danmu, (v) => app.danmu = v, flying: true),
+      const SizedBox(height: 16),
+      _addon(f, 'Danmu', 'Shows viewers’ comments flying over the video. Best for Chinese shows, and not every video has them.', _home('Top Trending Series'), app.danmu, (v) => app.danmu = v, flying: true),
     ];
   }
 

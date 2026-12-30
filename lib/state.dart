@@ -491,8 +491,6 @@ class AppState extends ChangeNotifier {
   bool bangumi = false, danmu = false;
   String danmuSize = 'Medium', danmuOpacity = '75%';
 
-  /// Only in the app for now. The switch comes along with the account, so a browser has to look away.
-  bool get flying => danmu && !kIsWeb;
 
   /// Kept with the account, see [Account.saveTorbox].
   String torboxKey = '';
