@@ -93,6 +93,7 @@ class _Mpv extends Engine {
         final at = x.inMilliseconds / 1000, to = _to;
         if (to != null && (at - to).abs() > 3 && _since.elapsedMilliseconds < 4000) return;
         _to = null;
+        _revive(at);
         // The clock shows whole seconds, so redraw only that often.
         final same = at.floor() == t.floor();
         t = at;
@@ -127,7 +128,12 @@ class _Mpv extends Engine {
         });
       }),
       // Small faults are reported here too, so it only counts if nothing has loaded.
-      s.error.listen((e) => dur == 0 && !_waits(e) ? _fail() : null),
+      // Outside a browser the video often still opens after one, such as while TorBox is fetching it.
+      s.error.listen((e) {
+        if (dur > 0 || _waits(e)) return;
+        if (kIsWeb) return _fail();
+        _doubt ??= Timer(const Duration(seconds: 8), () => dur == 0 ? _fail() : null);
+      }),
     ];
   }
 
@@ -137,7 +143,8 @@ class _Mpv extends Engine {
   late final _screen = VideoController(_p, configuration: VideoControllerConfiguration(hwdec: isTv ? 'mediacodec,mediacodec-copy' : null));
   late final List<StreamSubscription> _on;
   final _since = Stopwatch();
-  double? _to;
+  double? _to, _failedAt;
+  Timer? _doubt;
   bool _gone = false;
   bool _slow = false;
   late final Timer _late = Timer(Duration(seconds: _slow ? 180 : 45), () => dur == 0 ? _fail() : null);
@@ -151,6 +158,13 @@ class _Mpv extends Engine {
   bool _waits(String e) => kIsWeb && RegExp(r'play\(\)|not allowed|interact|abort', caseSensitive: false).hasMatch(e);
 
   void _fail() => _set(() => failed = true);
+
+  /// A video that keeps moving after it was given up on does play. One last report can still follow a real stop.
+  void _revive(double at) {
+    if (!failed || !playing) return _failedAt = null;
+    _failedAt ??= at;
+    if (at - _failedAt! > 1) _set(() => failed = false);
+  }
 
   void _shape() {
     final w = _p.state.width ?? 0, h = _p.state.height ?? 0;
@@ -256,6 +270,7 @@ class _Mpv extends Engine {
   void dispose() {
     _gone = true;
     _late.cancel();
+    _doubt?.cancel();
     for (final x in _on) {
       x.cancel();
     }
