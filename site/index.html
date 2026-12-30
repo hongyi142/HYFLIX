@@ -45,6 +45,8 @@ header .button::after { content: ""; position: absolute; inset: -.375rem 0; }
 
 .hero { background: linear-gradient(var(--band) 72%, var(--page) 72%); padding-top: clamp(3.5rem, 9vh, 6.5rem); text-align: center; }
 .icon { width: 5.25rem; height: 5.25rem; border-radius: 23%; display: block; margin: 0 auto 1rem; box-shadow: 0 .25rem 1rem rgba(0,0,0,.16); }
+/* Chinese punctuation is mostly blank space. At the end of a centred line it hangs outside, so the words are what is centred. */
+[data-zh] i { font-style: normal; margin-right: -1em; }
 .name { font-size: 1.5rem; line-height: 1.17; font-weight: 600; }
 h1, .big { font-weight: 700; font-size: clamp(2.75rem, 8.2vw, 7rem); line-height: .98; letter-spacing: var(--tight); }
 h1 { margin-top: .625rem; }
@@ -126,12 +128,12 @@ footer .w { max-width: 58rem; }
   <section class="hero">
     <img class="icon" src="/download/icon.png" alt="" width="512" height="512">
     <p class="name" data-zh="HYFLIX 应用">The HYFLIX app</p>
-    <h1 data-zh="每一晚，&lt;br&gt;都是电影夜。">Movie night.<br>Any night.</h1>
+    <h1 data-zh="每一晚&lt;i&gt;，&lt;/i&gt;&lt;br&gt;都是电影夜&lt;i&gt;。&lt;/i&gt;">Movie night.<br>Any night.</h1>
     <div class="acts"><a class="button go main" href="https://github.com/hongyi142/HYFLIX/releases/latest">Download HYFLIX</a></div>
     <p class="note" role="status"></p>
     <div class="w"><div class="tv"><img src="/download/shots/hero.webp" data-zh-src="/download/shots/hero-zh.webp" alt="HYFLIX Home on a TV" width="2160" height="1215" fetchpriority="high"></div></div>
   </section>
-  <p class="say w" data-zh="电影、剧集和动漫，一个应用全部搞定。电视、电脑和手机都能看。免费，为你而做。">Movies, shows and anime, together in one calm place. On your TV, your computer and your phone. Free, and built for you.</p>
+  <p class="say w" data-zh="电影、剧集和动漫，一个应用全部搞定。电视、电脑和手机都能看。免费，为你而做&lt;i&gt;。&lt;/i&gt;">Movies, shows and anime, together in one calm place. On your TV, your computer and your phone. Free, and built for you.</p>
   <section class="two w">
     <h2 class="mid" data-zh="坐下，按播放。">Sit back. Press play.</h2>
     <div class="cards">
@@ -151,8 +153,8 @@ footer .w { max-width: 58rem; }
     </div>
   </section>
   <section id="get" class="w">
-    <h2 class="mid" data-zh="在你的设备上安装 HYFLIX。">Get HYFLIX on your devices.</h2>
-    <p class="sub" data-zh="选择设备，三步就能开始看。">Choose a device. You’re three steps from watching.</p>
+    <h2 class="mid" data-zh="在你的设备上安装 HYFLIX&lt;i&gt;。&lt;/i&gt;">Get HYFLIX on your devices.</h2>
+    <p class="sub" data-zh="选择设备，三步就能开始看&lt;i&gt;。&lt;/i&gt;">Choose a device. You’re three steps from watching.</p>
     <div id="devs" role="tablist"></div>
     <div class="panel" role="tabpanel" id="panel" tabindex="-1"><h3></h3><p class="req"></p><a class="button"></a><ol><li><span></span></li><li><span></span></li><li><span></span></li></ol></div>
   </section>
