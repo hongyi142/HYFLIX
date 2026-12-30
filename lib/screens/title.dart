@@ -117,28 +117,39 @@ class _TitlePageState extends State<TitlePage> {
     }))).ignore();
   }
 
+  /// Downloads still looking for a video. They go on after the page is left, so a second press must not start another.
+  static final _finding = <(String, int)>{};
+
   Future<void> _one(int ep) async {
-    final had = app.dl.of(widget.k, ep) != null;
-    final what = ep == 0 ? t.name : '${t.name} ${epShort(widget.k, ep)}';
+    final k = widget.k;
+    final had = app.dl.of(k, ep) != null;
+    final what = ep == 0 ? t.name : '${t.name} ${epShort(k, ep)}';
     void add(String src, [String? part]) {
-      app.dl.add(widget.k, ep, src, part);
+      app.dl.add(k, ep, src, part);
       app.say(tx('Downloading $what', '正在下载 $what'), _seeDownloads, 'See downloads');
     }
 
     if (had) return app.say(tx('$what is already in Downloads', '$what 已在下载中'));
-    final src = app.videoFor(widget.k, ep);
+    final src = app.videoFor(k, ep);
     // What is already chosen for playing, unless it's a file on this device.
-    if (src != null && wrongWith(src) == null) return add(src, app.parts[(widget.k, ep)]);
+    if (src != null && wrongWith(src) == null) return add(src, app.parts[(k, ep)]);
     // Ask the built-in sources before asking the person for a link.
-    app.say('Choosing the best source');
-    final hit = await findSource(t, ep);
-    if (!mounted) return;
+    app.say(tx('Finding $what. It will download by itself', '正在查找 $what，找到后会自动下载'));
+    if (!_finding.add((k, ep))) return;
+    final SourceHit? hit;
+    try {
+      hit = await findSource(t, ep);
+    } finally {
+      _finding.remove((k, ep));
+    }
     if (hit != null && wrongWith(hit.src) == null) {
-      app.found[(widget.k, ep)] = hit.src;
+      app.found[(k, ep)] = hit.src;
       return add(hit.src, null);
     }
+    // Only asks for a link while the title is what's on screen, never over something else.
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return app.say(tx('No video found for $what', '没有找到 $what 的视频'));
     app.toast.value = null;
-    Navigator.of(context).push(pageRoute(ChooseDownload(widget.k, ep, add))).ignore();
+    Navigator.of(context).push(pageRoute(ChooseDownload(k, ep, add))).ignore();
   }
 
   @override

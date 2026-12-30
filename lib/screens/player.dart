@@ -100,7 +100,7 @@ class _Swipe extends HorizontalDragGestureRecognizer {
   bool hasSufficientGlobalDistanceToAccept(PointerDeviceKind kind, double? slop) => globalDistanceMoved.abs() > 12 && super.hasSufficientGlobalDistanceToAccept(kind, slop);
 }
 
-/// The full player. Plays the file or link chosen for [ep], and asks for one if there is none.
+/// The full player. Plays the file or link chosen for [ep], and says so when there is none.
 class Player extends StatefulWidget {
   const Player(this.k, this.ep, {super.key});
   final String k;
@@ -1067,31 +1067,25 @@ class _PlayerState extends State<Player> {
   }
 
   /// Keeps the place, so the next choice carries on from here.
-  void retry([bool choose = false]) => act(() {
+  void retry() => act(() {
     _from = _pct;
     final picked = _pick, hint = _fileHints[picked];
     _resetFlow();
-    if (!choose && _auto && picked != null) {
+    if (_auto && picked != null) {
       if (hint != null) _fileHints[picked] = hint;
       menu = _Menu.none;
       return _load();
     }
     _switchAt = null;
-    if (choose) {
-      app.videos.remove((widget.k, ep));
-    }
-    if (choose || _auto) {
+    // Nothing found before may be found now.
+    final fresh = _auto || video == null;
+    if (_auto) {
       app.parts.remove((widget.k, ep));
       app.found.remove((widget.k, ep));
       _pick = null;
     }
-    if (choose) {
-      _anew = true;
-      _pick = null;
-    }
-    final fresh = _auto && !choose;
     menu = _Menu.none;
-    _load(!choose, fresh);
+    _load(true, fresh);
   });
 
   /// Another source, from the same place.
@@ -1493,7 +1487,7 @@ class _PlayerState extends State<Player> {
               if (!off && engine!.buffering && !(small && upSmall)) Center(child: SizedBox.square(dimension: 44, child: CircularProgressIndicator(strokeWidth: 3, color: white, semanticsLabel: tr('Loading')))),
               if (!off) ..._cues(small, w),
               if (!off) _subtitles(small, up, h, cover),
-              if (off) failed ? _fail(small) : _ask(small),
+              if (off) failed || !finding && which == null && !_anew ? _fail(small) : _ask(small),
               Positioned(left: pad, right: pad, top: small ? 16 : 30, child: _fade(off || (small ? upSmall : up), _top(small))),
               if (!off) ...[
                 if (small)
@@ -2358,7 +2352,7 @@ class _PlayerState extends State<Player> {
     const SizedBox(height: 20),
     T(searching ? 'Choosing the best source' : kIsWeb || app.torrents == 'TorBox' ? 'Asking TorBox for this video' : 'Looking for people sharing this', z: 16, a: TextAlign.center),
     const SizedBox(height: 20),
-    Btn('Cancel', onTap: () => retry(true)),
+    Btn('Cancel', onTap: () => isTv ? Navigator.pop(context) : Navigator.maybePop(context)),
   ]);
 
   Widget _ask(bool small) => Positioned.fill(
@@ -2410,9 +2404,9 @@ class _PlayerState extends State<Player> {
                           children: [
                             T('This ${ep == 0 ? 'movie' : 'episode'} won’t play right now', z: small ? 24 : 36, w: 700, ls: -.025, h: 1.15, a: a),
                             const SizedBox(height: 12),
-                            T(trouble.isNotEmpty ? tr(trouble) : engine?.needsApp ?? false ? tr('This browser can’t play this kind of video. The HYFLIX app can.') : tx('Check that the file or link still works, and that you’re online. Your place at ${clock(t)} is kept.', '请检查文件或链接是否有效，以及网络是否正常。你的进度 ${clock(t)} 已保留。'), z: small ? 15 : 16, c: const Color(0xffd9dae0), h: 1.5, a: a),
+                            T(trouble.isNotEmpty ? tr(trouble) : engine == null ? tr('HYFLIX couldn’t find a video for this. Try again later, or add your own in Sources.') : engine?.needsApp ?? false ? tr('This browser can’t play this kind of video. The HYFLIX app can.') : tx('Check that the file or link still works, and that you’re online. Your place at ${clock(t)} is kept.', '请检查文件或链接是否有效，以及网络是否正常。你的进度 ${clock(t)} 已保留。'), z: small ? 15 : 16, c: const Color(0xffd9dae0), h: 1.5, a: a),
                             SizedBox(height: small ? 18 : 24),
-                            Wrap(spacing: 12, runSpacing: 12, alignment: tall ? WrapAlignment.center : WrapAlignment.start, children: [Btn('Try again', look: Look.white, px: 28, onTap: retry), Btn('Sources', onTap: () => open(_Menu.src)), Btn('Choose another video', onTap: () => retry(true))]),
+                            Wrap(spacing: 12, runSpacing: 12, alignment: tall ? WrapAlignment.center : WrapAlignment.start, children: [Btn('Try again', look: Look.white, px: 28, onTap: retry), Btn('Sources', onTap: () => open(_Menu.src))]),
                           ],
                         ),
                       ),

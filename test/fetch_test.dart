@@ -119,25 +119,32 @@ void main() {
     expect(partFor(same, 'm97', 0, null).id, 1);
   });
 
-  test('TorBox: adds the torrent, waits for it and never shows the key', () async {
+  test('TorBox: adds the torrent, waits for it, even when it isn’t listed yet, skips a server that cuts off and never shows the key', () async {
     TorBox.base = 'http://127.0.0.1:${server.port}';
-    var looks = 0;
+    var looks = 0, links = 0, early = 2;
     answer = (q) async {
+      if (q.uri.path == '/blocked/3') return (await q.response.detachSocket(writeHeaders: false)).destroy();
+      if (q.uri.path == '/open/3') return;
       final body = await utf8.decoder.bind(q).join();
       if (q.headers.value('authorization') != 'Bearer good') {
         q.response.statusCode = 403;
         return;
       }
+      if (q.uri.path == '/torrents/mylist' && early-- > 0) {
+        q.response.statusCode = 404;
+        q.response.write(jsonEncode({'success': true, 'error': 'ITEM_NOT_FOUND', 'data': null}));
+        return;
+      }
       final data = switch (q.uri.path) {
         '/torrents/createtorrent' => body.contains('magnet:?xt') ? {'torrent_id': 7} : null,
         '/torrents/mylist' => {'download_finished': ++looks > 1, 'download_present': true, 'files': [{'id': 3, 'name': 'Film/film.mkv', 'size': 10}, {'id': 4, 'name': 'Film/notes.txt', 'size': 1}]},
-        '/torrents/requestdl' => 'https://cdn.test/${q.uri.queryParameters['file_id']}',
+        '/torrents/requestdl' => '${TorBox.base}/${links++ == 0 ? 'blocked' : 'open'}/${q.uri.queryParameters['file_id']}',
         _ => {},
       };
       q.response.write(jsonEncode({'success': data != null, 'data': data}));
     };
     const src = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567';
-    expect(await TorBox('good', Stop()).link(src, 'm1', 0, null), 'https://cdn.test/3');
+    expect(await TorBox('good', Stop()).link(src, 'm1', 0, null), '${TorBox.base}/open/3');
     await expectLater(TorBox('bad', Stop()).check(), says('TorBox didn’t accept your key.'));
     await expectLater(TorBox('', Stop()).check(), says('Add your TorBox key in Settings, Sources.'));
   });
