@@ -11,6 +11,7 @@ import 'package:hyflix/fetch.dart';
 import 'package:hyflix/torrent.dart';
 import 'package:hyflix/account.dart';
 import 'package:hyflix/api.dart';
+import 'package:hyflix/danmu.dart';
 import 'package:hyflix/data.dart';
 import 'package:hyflix/load.dart' show many;
 import 'package:hyflix/main.dart';
@@ -63,7 +64,7 @@ Future<void> start(WidgetTester t, Size s, {bool fresh = false}) async {
 
 /// Looks for English the app wrote itself. Titles, people and brands may stay.
 void noEnglish() {
-  const fine = ['HYFLIX', 'TorBox', 'Hana Lin', 'hana@example.com', 'KM7X', 'QPR', 'Mei', 'Jon', 'Ana', 'You', 'Google', 'TMDB', 'API', 'Wi-Fi', 'GB', 'MB', 'https', 'zzz', 'MV',
+  const fine = ['HYFLIX', 'TorBox', 'Bangumi', 'Hana Lin', 'hana@example.com', 'KM7X', 'QPR', 'Mei', 'Jon', 'Ana', 'You', 'Google', 'TMDB', 'API', 'Wi-Fi', 'GB', 'MB', 'https', 'zzz', 'MV',
     'Dark', 'The Further Mis-Adventures of the Lighthouse Keeper’s Daughter', 'Line Nine', 'Three Thousand Years of Waiting for Rain', 'Tonight the doors open there.', 'The Borrowed Name', 'A servant answers to a title that was never hers.',
     'Mara  Venn-Adeyo', 'Captain Ilse Roe of the Northern Watch', 'Noor Halvorsen', 'That lantern was lit for me.', 'the'];
   final left = <String>{};
@@ -423,7 +424,7 @@ void main() {
         app.stepBack[Section.library]!();
       }
       app.go(Section.settings);
-      for (final x in ['Account', 'Playback', 'Sources', 'Subtitles', 'Filters', 'Downloads', 'Language']) {
+      for (final x in ['Account', 'Playback', 'Sources', 'Subtitles', 'Filters', 'Add-ons', 'Downloads', 'Language']) {
         await look();
         await t.tap(find.bySemanticsLabel(RegExp('^${tr(x)}')).first);
         await look();
@@ -551,6 +552,49 @@ void main() {
     expect(nameFrom({'name': ' Mei '}, 'a@b.c'), 'Mei');
     expect(nameFrom({'full_name': 'Mei Tan'}, 'a@b.c'), 'Mei Tan');
     expect(nameFrom({'name': ' '}, 'mei@b.c'), 'mei');
+  });
+
+  testWidgets('add-ons are off until switched on in Settings', (t) async {
+    await start(t, sizes['phone']!);
+    expect(find.text('New Chinese Animation'), findsNothing);
+    app.go(Section.settings);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Add-ons'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Bangumi'));
+    await t.ensureVisible(find.text('Danmu'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Danmu'));
+    await t.pumpAndSettle();
+    expect((app.bangumi, app.danmu, app.keep()['set']!['danmu']), (true, true, true));
+    app.go(Section.home);
+    await t.pumpAndSettle();
+    expect(find.text('New Chinese Animation'), findsOneWidget);
+    app.update(() => app.bangumi = app.danmu = false);
+    await finish(t);
+  });
+
+  testWidgets('danmu fly over the video and can be hidden in its menu', (t) async {
+    await start(t, sizes['phone']!);
+    api.askDanmu = (q) async => {'lines': [for (var i = 0; i < 1400; i++) [i * 2, 0xffffff, '前方高能 $i']]};
+    app.danmu = true;
+    openPlayer(nav.currentContext!, 't90761', 12);
+    for (var i = 0; i < 5; i++) {
+      await t.pump(const Duration(seconds: 1));
+    }
+    expect(find.byType(Danmu), findsOneWidget);
+    await t.tapAt(const Offset(40, 300));
+    await t.pump(const Duration(seconds: 1));
+    if (find.bySemanticsLabel('Subtitles').evaluate().isEmpty) await t.pump(const Duration(seconds: 1));
+    await t.tap(find.bySemanticsLabel('Subtitles').first);
+    await t.pump(const Duration(seconds: 1));
+    await t.ensureVisible(find.text('1400 comments'));
+    await t.pump(const Duration(seconds: 1));
+    await t.tap(find.text('1400 comments'));
+    await t.pump(const Duration(seconds: 1));
+    expect(find.byType(Danmu), findsNothing);
+    app.danmu = false;
+    await finish(t);
   });
 
   testWidgets('phone tab bar marks the current tab', (t) async {

@@ -487,6 +487,12 @@ class AppState extends ChangeNotifier {
   set language(String v) => chinese.value = v == '简体中文';
   bool autoNext = true, skipIntros = false, subShade = false, cover = false, advancedFilters = false, wifiOnly = true, cleanUp = false;
 
+  /// Add-ons. Off until someone wants them.
+  bool bangumi = false, danmu = false;
+
+  /// Only in the app for now. The switch comes along with the account, so a browser has to look away.
+  bool get flying => danmu && !kIsWeb;
+
   /// Kept with the account, see [Account.saveTorbox].
   String torboxKey = '';
 
@@ -652,7 +658,7 @@ class AppState extends ChangeNotifier {
   Json _settings() => {
     'quality': quality, 'audio': audio, 'sub': sub, 'subSize': subSize, 'subColour': subColour, 'dlQuality': dlQuality, 'torrents': torrents, 'speed': speed, //
     'sourceOrder': sourceOrder, 'vodFirst': vodFirst, 'vodOff': [...vodOff], //
-    'autoNext': autoNext, 'skipIntros': skipIntros, 'subShade': subShade, 'cover': cover, 'advancedFilters': advancedFilters, 'wifiOnly': wifiOnly, 'cleanUp': cleanUp, 'recent': [...recent],
+    'autoNext': autoNext, 'skipIntros': skipIntros, 'subShade': subShade, 'cover': cover, 'advancedFilters': advancedFilters, 'wifiOnly': wifiOnly, 'cleanUp': cleanUp, 'bangumi': bangumi, 'danmu': danmu, 'recent': [...recent],
   };
 
   Map<String, Json> keep() {
@@ -744,6 +750,8 @@ class AppState extends ChangeNotifier {
     advancedFilters = get('advancedFilters', advancedFilters);
     wifiOnly = get('wifiOnly', wifiOnly);
     cleanUp = get('cleanUp', cleanUp);
+    bangumi = get('bangumi', bangumi);
+    danmu = get('danmu', danmu);
     recent = [...?s['recent'] as List?];
   });
 

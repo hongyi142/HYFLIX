@@ -82,6 +82,12 @@ class Home extends StatelessWidget {
       Shelf('Top 10 This Week', mt: f.pick(22, 26), [for (final (i, t) in titlesIn(d['top']).indexed) post(t, i + 1)]),
       for (final s in d['shelves'])
         if (titlesIn(s['items']).isNotEmpty) Shelf(s['name'], [for (final t in titlesIn(s['items'])) post(t)]),
+      // An add-on that can't answer leaves no gap.
+      if (app.bangumi)
+        Load(const {'page': 'bangumi'}, wait: const SizedBox(), fail: (_) => const SizedBox(), (context, d) {
+          final l = titlesIn(d['items']);
+          return l.isEmpty ? const SizedBox() : Shelf('New Chinese Animation', [for (final t in l) post(t)]);
+        }),
       if (last == null)
         Shelf('New Movies', onTitle: () => goTo(context, Section.movies), [for (final t in titlesIn(d['movies'])) post(t)])
       else

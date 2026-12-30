@@ -1,9 +1,9 @@
 // Titles, pictures and lists from TMDB, shaped for the app.
-//   ?page=home | browse&type= | list&type=&genre=&region=&year=&sort=&n= | search&q= | title&k=
+//   ?page=home | browse&type= | list&type=&genre=&region=&year=&sort=&n= | search&q= | title&k= | bangumi
 // Add &lang=zh for Chinese titles and descriptions.
 import "@supabase/functions-js/edge-runtime.d.ts";
 import { withSupabase } from "@supabase/server";
-import { type Any, facts, type Filter, good, item, type Lang, mix, queries, REGIONS, soon, today, trailer } from "./shape.ts";
+import { type Any, facts, type Filter, good, item, type Lang, mix, names, queries, REGIONS, same, soon, today, trailer } from "./shape.ts";
 
 const KEY = Deno.env.get("TMDB_API_KEY")!;
 const HOUR = 3600e3;
@@ -94,6 +94,25 @@ async function home(lang: Lang) {
     full(fresh.slice(0, 1), lang),
   ]);
   return { popular, episodes: eps.filter((t) => t.last?.date).sort(byLast).slice(0, 12), top: week.slice(0, 10), movies: fresh.slice(0, 14), banner: banner[0] ?? null, shelves: (await shelves).map((items, i) => ({ name: HOT[i], items })) };
+}
+
+/** New Chinese animated series from Bangumi, most followed first. TMDB has the pictures, so what it doesn't know is left out. */
+async function bangumi(lang: Lang) {
+  const r = await fetch("https://api.bgm.tv/v0/search/subjects?limit=20", {
+    method: "POST",
+    headers: { "content-type": "application/json", "user-agent": "HYFLIX/2 (streaming catalogue)" },
+    body: JSON.stringify({ keyword: "", sort: "heat", filter: { type: [2], meta_tags: ["中国", "WEB"], air_date: [`>=${today(-180)}`, `<=${today()}`] } }),
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!r.ok) throw new Oops(502, `Bangumi answered ${r.status}`);
+  const found = await Promise.all((await r.json()).data.filter((x: Any) => !x.nsfw && x.eps !== 1).map(async (x: Any) => {
+    for (const name of names(x)) {
+      const hit = same(name, (await tmdb("/search/tv", lang, { query: name })).results);
+      if (hit) return item(hit, "tv");
+    }
+    return null;
+  }));
+  return { items: mix<Any>(found.filter((t) => t)) };
 }
 
 const SHELVES: Record<string, string[]> = { Movies: ["Thriller", "Action", "Drama"], Shows: ["Chinese", "Korean", "Western"], Anime: ["Japanese", "Donghua"] };
@@ -219,6 +238,7 @@ function route(p: URLSearchParams): { key: string | null; age: number; get: () =
     // Only first pages are asked for often enough to keep.
     return { key: n === 1 ? `list:${Object.values(f).join(":")}:${day}` : null, age: 6 * HOUR, get: () => grid(f, n, lang) };
   }
+  if (page === "bangumi") return { key: `bangumi:${day}`, age: 6 * HOUR, get: () => bangumi(lang) };
   if (page === "search") {
     const q = (p.get("q") ?? "").trim().slice(0, 80);
     if (!q) throw new Oops(400, "Nothing to search for");
