@@ -588,6 +588,27 @@ void main() {
     if (find.bySemanticsLabel('Subtitles').evaluate().isEmpty) await t.pump(const Duration(seconds: 1));
     await t.tap(find.bySemanticsLabel('Subtitles').first);
     await t.pump(const Duration(seconds: 1));
+    await t.ensureVisible(find.text('Style and timing'));
+    await t.pump(const Duration(seconds: 1));
+    await t.tap(find.text('Style and timing'));
+    await t.pump(const Duration(seconds: 1));
+    final before = t.widget<Danmu>(find.byType(Danmu));
+    for (final x in [find.text('Large').last, find.text('50%')]) {
+      await t.ensureVisible(x);
+      await t.pump(const Duration(seconds: 1));
+      await t.tap(x);
+      await t.pump(const Duration(seconds: 1));
+    }
+    final after = t.widget<Danmu>(find.byType(Danmu));
+    expect(after.z / before.z, closeTo(1.3, .01));
+    expect(after.opacity, .5);
+    expect((app.keep()['set']!['danmuSize'], app.keep()['set']!['danmuOpacity']), ('Large', '50%'));
+    app.danmuSize = 'Medium';
+    app.danmuOpacity = '75%';
+    await t.ensureVisible(find.text('Style and timing'));
+    await t.pump(const Duration(seconds: 1));
+    await t.tap(find.text('Style and timing'));
+    await t.pump(const Duration(seconds: 1));
     await t.ensureVisible(find.text('1400 comments'));
     await t.pump(const Duration(seconds: 1));
     await t.tap(find.text('1400 comments'));

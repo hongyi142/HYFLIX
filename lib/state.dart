@@ -489,6 +489,7 @@ class AppState extends ChangeNotifier {
 
   /// Add-ons. Off until someone wants them.
   bool bangumi = false, danmu = false;
+  String danmuSize = 'Medium', danmuOpacity = '75%';
 
   /// Only in the app for now. The switch comes along with the account, so a browser has to look away.
   bool get flying => danmu && !kIsWeb;
@@ -658,7 +659,7 @@ class AppState extends ChangeNotifier {
   Json _settings() => {
     'quality': quality, 'audio': audio, 'sub': sub, 'subSize': subSize, 'subColour': subColour, 'dlQuality': dlQuality, 'torrents': torrents, 'speed': speed, //
     'sourceOrder': sourceOrder, 'vodFirst': vodFirst, 'vodOff': [...vodOff], //
-    'autoNext': autoNext, 'skipIntros': skipIntros, 'subShade': subShade, 'cover': cover, 'advancedFilters': advancedFilters, 'wifiOnly': wifiOnly, 'cleanUp': cleanUp, 'bangumi': bangumi, 'danmu': danmu, 'recent': [...recent],
+    'autoNext': autoNext, 'skipIntros': skipIntros, 'subShade': subShade, 'cover': cover, 'advancedFilters': advancedFilters, 'wifiOnly': wifiOnly, 'cleanUp': cleanUp, 'bangumi': bangumi, 'danmu': danmu, 'danmuSize': danmuSize, 'danmuOpacity': danmuOpacity, 'recent': [...recent],
   };
 
   Map<String, Json> keep() {
@@ -752,6 +753,8 @@ class AppState extends ChangeNotifier {
     cleanUp = get('cleanUp', cleanUp);
     bangumi = get('bangumi', bangumi);
     danmu = get('danmu', danmu);
+    danmuSize = get('danmuSize', danmuSize);
+    danmuOpacity = get('danmuOpacity', danmuOpacity);
     recent = [...?s['recent'] as List?];
   });
 

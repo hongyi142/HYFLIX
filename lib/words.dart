@@ -90,7 +90,7 @@ const words = {
 
   // Settings
   'Add-ons': '扩展', 'Extras from other services. HYFLIX works the same without them.': '来自其他服务的扩展内容。不开启也不影响 HYFLIX 的使用。',
-  'Danmu': '弹幕', 'Shows viewers’ comments flying over the video. Best for Chinese shows, and not every video has them.': '在画面上显示观众的弹幕。国产剧集最多，并非每个视频都有。',
+  'Danmu': '弹幕', 'Danmu size': '弹幕大小', 'Danmu opacity': '弹幕不透明度', 'Shows viewers’ comments flying over the video. Best for Chinese shows, and not every video has them.': '在画面上显示观众的弹幕。国产剧集最多，并非每个视频都有。',
   'Looking for danmu…': '正在查找弹幕…', 'No danmu for this video': '此视频没有弹幕', 'Can’t load comments. Press to try again': '弹幕加载失败，按此重试',
   'Adds a row of new Chinese animation to Home, with the most followed first.': '在首页添加一行国漫新番，最受关注的排在最前。',
   'New Chinese Animation': '国漫新番',

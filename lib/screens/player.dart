@@ -497,8 +497,16 @@ class _PlayerState extends State<Player> {
     });
   }
 
-  List<Widget> _flying(double z) => [
-    if (app.flying && !_danmuHid && !adjust && !trim && _danmuFor == (widget.k, ep) && (_danmu?.isNotEmpty ?? false)) Positioned.fill(child: Danmu(engine!, _danmu!, z: z / zoom)),
+  /// Faint behind the title and buttons, or neither can be read.
+  List<Widget> _flying(double z, {bool faint = false}) => [
+    if (app.flying && !_danmuHid && !adjust && !trim && _danmuFor == (widget.k, ep) && (_danmu?.isNotEmpty ?? false)) 
+      Positioned.fill(
+        child: AnimatedOpacity(
+          opacity: faint ? .25 : 1,
+          duration: ms(context, 250),
+          child: Danmu(engine!, _danmu!, z: z * danmuSizes[app.danmuSize]! / zoom, opacity: danmuOpacities[app.danmuOpacity]!),
+        ),
+      ),
   ];
 
   Widget _danmuRow() {
@@ -1522,7 +1530,7 @@ class _PlayerState extends State<Player> {
               ),
               Positioned(left: 0, right: 0, bottom: 0, height: small ? h * .6 : 320, child: _fade(_slide != null || trim || (small ? upSmall : up), const Scrim([(0, Color(0xe0000000)), (.12, Color(0xe0000000)), (.5, Color(0x80000000)), (1, Color(0x00000000))]))),
               if (!off && engine!.buffering && !(small && upSmall)) Center(child: SizedBox.square(dimension: 44, child: CircularProgressIndicator(strokeWidth: 3, color: white, semanticsLabel: tr('Loading')))),
-              if (!off) ..._flying(small ? 17 : 26),
+              if (!off) ..._flying(small ? 17 : 26, faint: upSmall),
               if (!off) ..._cues(small, w),
               if (!off) _subtitles(small, up, h, cover),
               if (off) failed || !finding && which == null && !_anew ? _fail(small) : _ask(small),
@@ -2095,6 +2103,12 @@ class _PlayerState extends State<Player> {
       ],
     ),
     if (box.on) Padding(padding: const EdgeInsets.only(top: 10), child: SizedBox(width: double.infinity, child: Btn('Move or resize the box', h: 44, onTap: startAdjust))),
+    if (app.flying) ...[
+      _head2('Danmu size', 20),
+      _seg(danmuSizes.keys.toList(), app.danmuSize, (v) => app.danmuSize = v),
+      _head2('Danmu opacity', 16),
+      _seg(danmuOpacities.keys.toList(), app.danmuOpacity, (v) => app.danmuOpacity = v),
+    ],
   ];
 
   Widget _tuneMenu() => Column(

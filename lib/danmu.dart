@@ -21,6 +21,9 @@ Future<List<Flyer>> findDanmu(String k, int ep) async {
   return [for (final x in d['lines'] as List? ?? const []) Flyer((x[0] as num).toDouble(), x[1] as int, '${x[2]}')];
 }
 
+const danmuSizes = {'Small': .7, 'Medium': 1.0, 'Large': 1.3};
+const danmuOpacities = {'25%': .25, '50%': .5, '75%': .75, '100%': 1.0};
+
 /// Seconds a comment takes to cross the picture.
 const crossing = 9.0;
 
@@ -47,10 +50,10 @@ List<(Flyer, int)> rows(List<Flyer> all, double width, double z, int count) {
 
 /// The comments of [lines], moving along with [engine].
 class Danmu extends StatefulWidget {
-  const Danmu(this.engine, this.lines, {super.key, required this.z});
+  const Danmu(this.engine, this.lines, {super.key, required this.z, required this.opacity});
   final Engine engine;
   final List<Flyer> lines;
-  final double z;
+  final double z, opacity;
   @override
   State<Danmu> createState() => _DanmuState();
 }
@@ -60,7 +63,7 @@ class _DanmuState extends State<Danmu> with SingleTickerProviderStateMixin {
   final _t = ValueNotifier(0.0);
   Duration _before = Duration.zero;
   _Paint? _paint;
-  (List<Flyer>, double, double, int)? _for;
+  (List<Flyer>, double, double, double, int)? _for;
 
   @override
   void initState() {
@@ -110,10 +113,10 @@ class _DanmuState extends State<Danmu> with SingleTickerProviderStateMixin {
           builder: (context, b) {
             final row = widget.z * 1.5, count = (b.maxHeight * .4 / row).floor().clamp(1, 12);
             // The player redraws every second, and none of this changes then.
-            final now = (widget.lines, b.maxWidth, widget.z, count);
+            final now = (widget.lines, b.maxWidth, widget.z, widget.opacity, count);
             if (_for != now) {
               _paint?.drop();
-              _paint = _Paint(_t, rows(widget.lines, b.maxWidth, widget.z, count), widget.z, row);
+              _paint = _Paint(_t, rows(widget.lines, b.maxWidth, widget.z, count), widget.z, row, widget.opacity);
               _for = now;
             }
             return CustomPaint(size: b.biggest, painter: _paint);
@@ -125,10 +128,10 @@ class _DanmuState extends State<Danmu> with SingleTickerProviderStateMixin {
 }
 
 class _Paint extends CustomPainter {
-  _Paint(this.t, this.all, this.z, this.row) : super(repaint: t);
+  _Paint(this.t, this.all, this.z, this.row, this.opacity) : super(repaint: t);
   final ValueNotifier<double> t;
   final List<(Flyer, int)> all;
-  final double z, row;
+  final double z, row, opacity;
   final _drawn = <int, TextPainter>{};
 
   void drop() {
@@ -154,7 +157,7 @@ class _Paint extends CustomPainter {
     for (var i = lo; i < all.length && all[i].$1.at <= now; i++) {
       final (x, lane) = all[i];
       final p = _drawn[i] ??= TextPainter(
-        text: TextSpan(text: x.text, style: ts(z, w: 600, c: Color(0xd9000000 | x.colour), sh: const [Shadow(blurRadius: 2, offset: Offset(0, 1), color: Color(0xcc000000))])),
+        text: TextSpan(text: x.text, style: ts(z, w: 600, c: Color(0xff000000 | x.colour).withValues(alpha: opacity), sh: [Shadow(blurRadius: 2, offset: const Offset(0, 1), color: Color.fromRGBO(0, 0, 0, opacity * .9))])),
         textDirection: TextDirection.ltr,
         maxLines: 1,
       )..layout();
