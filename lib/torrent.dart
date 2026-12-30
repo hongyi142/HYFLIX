@@ -317,25 +317,59 @@ class TorBox {
     return id is int ? id : throw const Trouble('TorBox couldn’t open this torrent.');
   }
 
+  /// TorBox can say it doesn't have a torrent it was only just given, so that isn't final in the first seconds.
+  Future<T> _listed<T>(Stopwatch since, Future<T> Function() look) async {
+    while (true) {
+      try {
+        return await look();
+      } on Trouble catch (e) {
+        if (e.text != 'TorBox couldn’t open this torrent.' || since.elapsed > const Duration(seconds: 15)) rethrow;
+      }
+      await Future.delayed(const Duration(seconds: 1));
+      stop.check();
+    }
+  }
+
   /// A link to the right file, once TorBox has all of it.
   Future<String> link(String src, String k, int ep, String? part, {String? hint, bool pack = false, Duration patience = const Duration(seconds: 25)}) async {
     if (kIsWeb) return _linkWeb(src, k, ep, part, patience, hint: hint);
     final id = await _add(src), since = Stopwatch()..start();
     while (true) {
       stop.check();
-      var t = await _ask('torrents/mylist', q: {'id': '$id', 'bypass_cache': 'true'});
+      var t = await _listed(since, () => _ask('torrents/mylist', q: {'id': '$id', 'bypass_cache': 'true'}));
       if (t is List) t = t.firstOrNull;
       files = [for (final f in t is Map ? t['files'] as List? ?? const [] : const []) Part(f['id'], f['name'] ?? '', f['size'] ?? 0)];
       if (files.isNotEmpty) {
         final want = partFor(files, k, ep, part, hint: hint, pack: pack);
         if (t['download_finished'] == true && t['download_present'] != false) {
-          // TorBox takes the key in the address here, and answers with a link that doesn't contain it.
-          final url = await _ask('torrents/requestdl', q: {'token': key, 'torrent_id': '$id', 'file_id': '${want.id}'});
-          return url is String && url.startsWith('https://') || base.startsWith('http://127') ? '$url' : throw const Trouble('TorBox couldn’t open this torrent.');
+          // Some networks block some of TorBox's servers. It chooses one for each link, so a new link can be on another.
+          for (var i = 0; i < 5; i++) {
+            if (i > 0) await Future.delayed(Duration(seconds: i));
+            stop.check();
+            // TorBox takes the key in the address here, and answers with a link that doesn't contain it.
+            final url = await _ask('torrents/requestdl', q: {'token': key, 'torrent_id': '$id', 'file_id': '${want.id}'});
+            if (url is! String || !url.startsWith('https://') && !base.startsWith('http://127')) throw const Trouble('TorBox couldn’t open this torrent.');
+            if (await _reaches(url)) return url;
+          }
+          throw const Trouble('Your internet can’t reach this TorBox server. Change the server in TorBox’s settings, or try another network.');
         }
       }
       if (since.elapsed > patience) throw const Trouble('TorBox is still getting this torrent. Try again in a few minutes.');
       await Future.delayed(Duration(seconds: patience.inHours > 0 ? 10 : 3));
+    }
+  }
+
+  /// Whether the server behind [url] answers at all. What it answers is for whoever opens the link.
+  Future<bool> _reaches(String url) async {
+    try {
+      final q = await stop.client.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 10));
+      q.headers.set('range', 'bytes=0-0');
+      final r = await q.close().timeout(const Duration(seconds: 10));
+      await r.listen(null, onError: (_) {}).cancel();
+      return true;
+    } catch (_) {
+      stop.check();
+      return false;
     }
   }
 
@@ -354,7 +388,7 @@ class TorBox {
     final id = await _add(src), since = Stopwatch()..start();
     while (true) {
       stop.check();
-      final t = await _web('list', {'id': id}, stop), raw = t['files'];
+      final t = await _listed(since, () => _web('list', {'id': id}, stop)), raw = t['files'];
       files = [for (final f in raw is List ? raw : const []) Part((f['id'] as num).toInt(), '${f['name'] ?? ''}', (f['size'] as num?)?.toInt() ?? 0)];
       if (files.isNotEmpty) {
         final want = partFor(files, k, ep, part, hint: hint);

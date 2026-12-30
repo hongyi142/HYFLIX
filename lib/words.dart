@@ -125,7 +125,7 @@ const words = {
   'All video sites are off. Torrents are used if they are on.': '所有视频网站都已关闭。若种子已开启，则只用种子。',
   'Luxury': '豪华资源', 'Jisu': '极速资源', 'Liangzi': '量子资源', 'Liangzi 2': '量子采集', 'Feifan': '非凡资源', 'Guangsu': '光速资源', 'Hongniu': '红牛资源', 'Zuida': '最大资源', 'Jinying': '金鹰资源', 'BaoFeng': '暴风资源', 'BDZY': '百度资源', 'Maoyan': '猫眼资源', 'Wujin': '无尽资源',
   // Choosing a video
-  'Choosing the best source': '正在选择最佳来源', 'Videos': '视频', 'Video': '视频', 'Paste a full link, starting with https://': '请粘贴完整链接，以 https:// 开头', 'Change video': '更换视频', 'Choose a file': '选择文件', 'Link': '链接', 'Play link': '播放链接', 'Choose another video': '选择其他视频', 'Choose a video for this movie': '为这部电影选择视频', 'Choose a video for this episode': '为这一集选择视频',
+  'Choosing the best source': '正在选择最佳来源', 'Videos': '视频', 'Video': '视频', 'Paste a full link, starting with https://': '请粘贴完整链接，以 https:// 开头', 'Change video': '更换视频', 'Choose a file': '选择文件', 'Link': '链接', 'Play link': '播放链接', 'HYFLIX couldn’t find a video for this. Try again later, or add your own in Sources.': 'HYFLIX 没有找到可播放的视频。请稍后重试，或在“来源”中添加自己的视频。', 'Choose a video for this movie': '为这部电影选择视频', 'Choose a video for this episode': '为这一集选择视频',
   // Torrents, TorBox and downloads
   'Play a file on this device, a direct link, a magnet link or a torrent file.': '播放本设备上的文件、直接链接、磁力链接或种子文件。',
   'Play a file on this device, a direct link or a magnet link.': '播放本设备上的文件、直接链接或磁力链接。',
@@ -163,6 +163,7 @@ const words = {
   'TorBox couldn’t open this torrent.': 'TorBox 无法打开这个种子。',
   'Can’t reach TorBox. Try again.': '无法连接 TorBox，请重试。',
   'TorBox is still getting this torrent. Try again in a few minutes.': 'TorBox 仍在获取这个种子，请几分钟后重试。',
+  'Your internet can’t reach this TorBox server. Change the server in TorBox’s settings, or try another network.': '你的网络无法连接这个 TorBox 服务器。请在 TorBox 设置中更换服务器，或换个网络再试。',
   'TorBox needs a paid plan for this.': 'TorBox 需要付费套餐才能使用此功能。',
   'Inside HYFLIX': 'HYFLIX 内部',
   'Save here': '保存到这里', 'Download folder changed': '下载文件夹已更改', 'New downloads go there. The ones you have stay where they are.': '新的下载会保存到那里，已有的下载保持不变。',

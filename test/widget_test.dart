@@ -678,14 +678,24 @@ void main() {
     await finish(t);
   });
 
-  testWidgets('asks for a video, says when it won’t open, then plays it', (t) async {
+  testWidgets('says when there is no video, asks for one only from Sources, then plays it', (t) async {
     await start(t, sizes['desktop']!);
     Future<void> wait() async {
       await t.pump();
       await t.pump(const Duration(milliseconds: 600));
     }
+    Future<void> add() async {
+      await t.tap(find.text('Sources').last);
+      await wait();
+      await t.tap(find.text('Add a file or link'));
+      await wait();
+    }
     openPlayer(nav.currentContext!, 't90761', 13);
     await wait();
+    expect(find.text('This episode won’t play right now'), findsOneWidget);
+    expect(find.textContaining('couldn’t find a video'), findsOneWidget);
+    expect(find.text('Choose a video for this episode'), findsNothing);
+    await add();
     await t.enterText(find.byType(TextField).last, 'lantern');
     await t.tap(find.text('Play link'));
     await wait();
@@ -694,8 +704,7 @@ void main() {
     await t.tap(find.text('Play link'));
     await wait();
     expect(find.text('This episode won’t play right now'), findsOneWidget);
-    await t.tap(find.text('Choose another video'));
-    await wait();
+    await add();
     await t.enterText(find.byType(TextField).last, 'https://x.test/13.mp4');
     await t.tap(find.text('Play link'));
     await wait();
@@ -752,6 +761,10 @@ void main() {
     }
     openPlayer(nav.currentContext!, 't90761', 13);
     await wait();
+    await t.tap(find.text('Sources').last);
+    await wait();
+    await t.tap(find.text('Add a file or link'));
+    await wait();
     Future<void> paste() async {
       await t.enterText(find.byType(TextField).last, 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567');
       await t.tap(find.text('Play link'));
@@ -770,6 +783,45 @@ void main() {
     await wait();
     await wait();
     expect(closed, 1);
+    await finish(t);
+  });
+
+  testWidgets('a download goes on when its page is left, and says when nothing was found', (t) async {
+    await start(t, sizes['desktop']!);
+    app.dl.set([]);
+    var asked = 0;
+    late Completer<SourceHit?> answer;
+    findSource = (title, ep, {fresh = false}) {
+      asked++;
+      return (answer = Completer()).future;
+    };
+    Future<void> wait() async {
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 600));
+    }
+    const movie = 'm999';
+    Future<void> pressAndLeave() async {
+      openTitle(nav.currentContext!, movie);
+      await wait();
+      await t.tap(find.bySemanticsLabel('Download'));
+      await t.pump();
+      await t.tap(find.bySemanticsLabel('Download'));
+      await t.pump();
+      nav.currentState!.pop();
+      await wait();
+    }
+    await pressAndLeave();
+    expect(asked, 1);
+    answer.complete(null);
+    await wait();
+    expect(find.textContaining('No video found for'), findsOneWidget);
+    expect(find.text('Download link'), findsNothing);
+    await pressAndLeave();
+    expect(asked, 2);
+    answer.complete(const SourceHit('https://x.test/from-source.mp4'));
+    await wait();
+    expect(app.dl.of(movie, 0)?.src, 'https://x.test/from-source.mp4');
+    expect(find.textContaining('Downloading'), findsWidgets);
     await finish(t);
   });
 
