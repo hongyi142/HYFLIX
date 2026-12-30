@@ -9,6 +9,7 @@ import '../data.dart';
 import '../engine.dart';
 import '../fetch.dart';
 import '../load.dart';
+import '../penguin.dart';
 import '../room.dart';
 import '../sound.dart';
 import '../source.dart';
@@ -2372,31 +2373,57 @@ class _PlayerState extends State<Player> {
   );
 
   Widget _fail(bool small) => Positioned.fill(
-    child: Semantics(
-      liveRegion: true,
-      child: ColoredBox(
-        color: const Color(0xcc050609),
-        child: Center(
-          child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(20, small ? 70 : 20, 20, 20),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Ic('alert', size: 44, stroke: 1.6, color: errorText),
-                  const SizedBox(height: 14),
-                  T('This ${ep == 0 ? 'movie' : 'episode'} won’t play right now', z: small ? 24 : 32, w: 700, ls: -.025, h: 1.15, a: TextAlign.center),
-                  const SizedBox(height: 12),
-                  T(trouble.isNotEmpty ? tr(trouble) : engine?.needsApp ?? false ? tr('This browser can’t play this kind of video. The HYFLIX app can.') : tx('Check that the file or link still works, and that you’re online. Your place at ${clock(t)} is kept.', '请检查文件或链接是否有效，以及网络是否正常。你的进度 ${clock(t)} 已保留。'), z: 16, c: const Color(0xffd9dae0), h: 1.5, a: TextAlign.center),
-                  const SizedBox(height: 24),
-                  Wrap(spacing: 12, runSpacing: 12, alignment: WrapAlignment.center, children: [Btn('Try again', look: Look.white, px: 28, onTap: retry), Btn('Sources', onTap: () => open(_Menu.src)), Btn('Choose another video', onTap: () => retry(true))]),
-                ],
-              ),
+    child: LayoutBuilder(
+      builder: (context, box) {
+        // Beside the penguin, or above it on an upright phone.
+        final w = box.maxWidth, h = box.maxHeight, tall = w < 700 && h > w, side = small ? 20.0 : 48.0;
+        final bird = tall ? math.min(h * .5, w * 1.04) : math.min(h * .76, w * .5), wide = bird * 1180 / 1194;
+        final a = tall ? TextAlign.center : TextAlign.start;
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: Alignment(tall ? 0 : -.48, 1),
+              radius: 1.1,
+              colors: const [Color(0xff3a0710), Color(0xff17050a), Color(0xff050609)],
+              stops: const [0, .5, 1],
             ),
           ),
-        ),
-      ),
+          child: Stack(
+            children: [
+              Positioned(left: w * (tall ? .5 : .27) - wide / 2, bottom: 0, width: wide, height: bird, child: const Penguin()),
+              Positioned(
+                left: tall ? side : w * .51,
+                right: side,
+                top: small ? 66 : 0,
+                bottom: tall ? bird : 0,
+                child: Align(
+                  alignment: tall ? Alignment.center : Alignment.centerLeft,
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 560),
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: tall ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+                          children: [
+                            T('This ${ep == 0 ? 'movie' : 'episode'} won’t play right now', z: small ? 24 : 36, w: 700, ls: -.025, h: 1.15, a: a),
+                            const SizedBox(height: 12),
+                            T(trouble.isNotEmpty ? tr(trouble) : engine?.needsApp ?? false ? tr('This browser can’t play this kind of video. The HYFLIX app can.') : tx('Check that the file or link still works, and that you’re online. Your place at ${clock(t)} is kept.', '请检查文件或链接是否有效，以及网络是否正常。你的进度 ${clock(t)} 已保留。'), z: small ? 15 : 16, c: const Color(0xffd9dae0), h: 1.5, a: a),
+                            SizedBox(height: small ? 18 : 24),
+                            Wrap(spacing: 12, runSpacing: 12, alignment: tall ? WrapAlignment.center : WrapAlignment.start, children: [Btn('Try again', look: Look.white, px: 28, onTap: retry), Btn('Sources', onTap: () => open(_Menu.src)), Btn('Choose another video', onTap: () => retry(true))]),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     ),
   );
 
