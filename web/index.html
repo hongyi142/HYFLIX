@@ -47,6 +47,35 @@
       };
     })();
   </script>
+  <script>
+    // hls.js stops for good after a few refusals, which quick skips use up at once, and media_kit doesn't notice.
+    // So try again from the same place for about a minute, then tell the player (see onStreamLost in browser.dart).
+    (function () {
+      let Real, last;
+      const wrap = (Hls) => class extends Hls {
+        constructor(c) {
+          // Nobody closes the one before. Watched parts are let go of too: iPads have little memory.
+          if (last && !last.media?.isConnected) last.destroy();
+          super({ ...c, backBufferLength: 30 });
+          last = this;
+          let tries = 0, mended = 0, wait;
+          this.on("hlsFragBuffered", () => (tries = 0));
+          this.on("hlsDestroying", () => clearTimeout(wait));
+          this.on("hlsError", (_, e) => {
+            if (!e.fatal || !this.media?.duration) return;
+            if (e.type === "mediaError" && Date.now() - mended > 5000) {
+              mended = Date.now();
+              return this.recoverMediaError();
+            }
+            clearTimeout(wait);
+            if (tries < 8) wait = setTimeout(() => this.media && this.startLoad(this.media.currentTime), Math.min(8000, 1500 * 2 ** tries++));
+            else dispatchEvent(new Event("hyflix-stream-lost"));
+          });
+        }
+      };
+      Object.defineProperty(window, "Hls", { configurable: true, get: () => Real, set: (x) => (Real = x && wrap(x)) });
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async onerror="clearTimeout(slow); late('HYFLIX couldn’t load. Check your connection, then reload the page.', 'HYFLIX 无法加载，请检查网络后刷新页面。')"></script>
 </body>
 </html>

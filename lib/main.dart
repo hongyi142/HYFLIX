@@ -17,6 +17,7 @@ import 'state.dart';
 import 'remote.dart';
 import 'ui.dart';
 import 'update.dart';
+import 'web/device.dart' if (dart.library.js_interop) 'web/browser.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -48,6 +49,7 @@ Future<void> main() async {
   );
   Timer.periodic(const Duration(hours: 1), (_) => app.tidy());
   runApp(Hyflix(start: account.start()));
+  onRedraw(WidgetsBinding.instance.scheduleForcedFrame);
   updater.show = showUpdate;
   updater.look();
 }

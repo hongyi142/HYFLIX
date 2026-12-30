@@ -38,7 +38,7 @@ async function reach(url) {
 
   async function fill(x, end) {
     for (let tries = 0; x.got < end; ) {
-      if (closed) throw new Error("Closed");
+      if (closed || x.passed) throw new Error("Closed");
       // A connection can go quiet without failing, and everything after it would wait.
       const quiet = setTimeout(() => x.stop.abort(), 15000);
       try {
@@ -61,7 +61,7 @@ async function reach(url) {
         while (x.start + x.parts[0].length <= keep) x.start += x.parts.shift().length;
       } catch (e) {
         x.from = null;
-        if (closed || tries === 4) throw e;
+        if (closed || x.passed || tries === 4) throw e;
         await wait(500 * 2 ** tries++);
       } finally {
         clearTimeout(quiet);
@@ -74,11 +74,20 @@ async function reach(url) {
     // Reading starts a little early after a jump, as the picture before it is needed too.
     early: 0,
     has: (a, b) => runs.some((x) => a >= x.start && b <= x.got),
-    async read(a, b) {
+    /** Stops what is being read, for a place nobody wants any more. */
+    pass() {
+      for (const x of runs) {
+        if (!x.wants.length) continue;
+        x.passed = true;
+        rest(x);
+      }
+      runs = runs.filter((x) => !x.passed);
+    },
+    async read(a, b, early = file.early) {
       let x = runs.find((x) => a >= x.start && a <= x.got + MB);
       if (!x) {
         for (const y of runs) if (!y.wants.length) rest(y);
-        const start = Math.max(0, a - (a < size - 8 * MB ? file.early : 0));
+        const start = Math.max(0, a - (a < size - 8 * MB ? early : 0));
         x = { start, got: start, parts: [], wants: [], line: Promise.resolve() };
         const idle = runs.find((y) => !y.wants.length);
         if (runs.length > 2 && idle) runs = runs.filter((y) => y !== idle);
@@ -135,7 +144,7 @@ const words = (d) => new TextDecoder().decode(d).replace(/\0+$/, "");
 /** What an MKV says about its tracks, and how to find the lines of its subtitles. */
 async function contents(file) {
   const next = async (at) => {
-    const d = await file.read(at, Math.min(file.size, at + 12)), id = number(d, 0, true), size = number(d, id.long);
+    const d = await file.read(at, Math.min(file.size, at + 12), 0), id = number(d, 0, true), size = number(d, id.long);
     return { id: id.v, start: at + id.long + size.long, end: size.open ? Infinity : at + id.long + size.long + size.v };
   };
   const base = (await next((await next(0)).end)).start;
@@ -190,17 +199,20 @@ async function contents(file) {
 
   return {
     tracks, texts,
-    /** Tells every line from [t] on. Only looks at what was read for the picture already, each time it is asked. */
+    /** Tells every line from [t] on, up to [now] each time it is asked. Mostly that was read for the picture already.
+     *  What isn't in memory any more is read again, as the library also keeps pieces of its own. */
     lines(t, tell) {
       // shortcut: a line that began before the place jumped to is missed.
       let at = places.reduce((best, x) => (x[0] <= t && x[0] >= best[0] ? x : best), places[0] ?? [0, file.size])[1];
-      return async () => {
-        while (texts.length && file.has(at, at + 12)) {
+      let busy = false;
+      const more = async (now, live) => {
+        const seen = places.reduce((best, x) => (x[0] <= now ? Math.max(best, x[1]) : best), 0);
+        while (texts.length && live() && (at < seen || file.has(at, at + 12))) {
           const x = await next(at);
-          if (x.end > file.size || !file.has(x.start, x.end)) return;
+          if (x.end > file.size || !(at < seen || file.has(x.start, x.end))) return;
           if (x.id === 0x1f43b675) {
             let time = 0;
-            for (const y of inside(await file.read(x.start, x.end))) {
+            for (const y of inside(await file.read(x.start, x.end, 0))) {
               if (y.id === 0xe7) time = whole(y.d);
               if (y.id === 0xa3) await line(y.d, time, 0, tell).catch(() => {});
               if (y.id !== 0xa0) continue;
@@ -210,6 +222,12 @@ async function contents(file) {
           }
           at = x.end;
         }
+      };
+      // The picture never waits for this. After a lost connection the next time asks again.
+      return (now, live) => {
+        if (busy) return;
+        busy = true;
+        more(now, live).catch(() => {}).finally(() => (busy = false));
       };
     },
   };
@@ -255,7 +273,7 @@ export async function repack(url, from, tell) {
     media.addEventListener("sourceopen", () => {
       URL.revokeObjectURL(at);
       const el = players().find((x) => x.src === at);
-      if (el) feed(mb, el, media, { video, chosen, plain: kind(code), length, at: (length * from) / 100, inner, tell }).finally(close);
+      if (el) feed(mb, el, media, { file, video, chosen, plain: kind(code), length, at: (length * from) / 100, inner, tell }).finally(close);
     }, { once: true });
     const about = (l) => l.map(({ id, lang, title, main }) => ({ id: `${id}`, lang, title, main }));
     return {
@@ -345,7 +363,7 @@ function fragment(count, scales, tracks) {
 }
 
 /** Keeps the video element supplied around where it is, until it moves on to another video. */
-async function feed(mb, el, media, { video, chosen, plain, length, at, inner, tell }) {
+async function feed(mb, el, media, { file, video, chosen, plain, length, at, inner, tell }) {
   const buffer = media.addSourceBuffer(chosen.sound?.type ?? plain);
   media.duration = length;
   if (at > 1) el.currentTime = at;
@@ -387,7 +405,7 @@ async function feed(mb, el, media, { video, chosen, plain, length, at, inner, te
     if (el.currentTime < start && start - el.currentTime < 1) el.currentTime = start + 0.01;
   }
 
-  // Each look downloads a few megabytes and can't be stopped. One at a time, so quick jumps don't pile up: those passed by are left out.
+  // Each look downloads a few megabytes. One at a time, so quick jumps don't pile up: those passed by are left out.
   const find = (n, t) => (finding = finding.catch(() => {}).then(async () => (live(n) ? (await pictures.getKeyPacket(t)) ?? (await pictures.getFirstKeyPacket()) : null)));
 
   async function play(n, t) {
@@ -418,7 +436,7 @@ async function feed(mb, el, media, { video, chosen, plain, length, at, inner, te
       played = true;
       see = [];
       long = 1;
-      await lines();
+      lines(Math.min(end, length), () => live(n));
     };
     const ready = async () => {
       next = { p: queue.shift(), at: times.shift() };
@@ -443,13 +461,14 @@ async function feed(mb, el, media, { video, chosen, plain, length, at, inner, te
     while (queue.length && live(n)) await ready();
     if (next) await cut(next.at + (next.p.duration || 0.04));
     await cut(Infinity);
-    await lines();
+    lines(length, () => live(n));
     await settled();
     if (live(n) && media.readyState === "open") media.endOfStream();
   }
 
   const start = (t) => {
     const n = ++run;
+    file.pass();
     // The player rounds the place it asks for.
     from = t - 1;
     upTo = t;

@@ -7,5 +7,6 @@ if ! command -v flutter >/dev/null; then
   export PATH="$HOME/flutter/bin:$PATH"
 fi
 flutter build web --release --no-web-resources-cdn
+node tool/heal.mjs
 rm -rf build/web/download
 cp -r site build/web/download

@@ -203,6 +203,12 @@ class _Mpv extends Engine {
   void pause() => _p.pause().ignore();
   @override
   void seek(double to) {
+    _aim(to);
+    _p.seek(Duration(milliseconds: (to * 1000).round())).ignore();
+  }
+
+  /// Shows the place asked for before the video is there.
+  void _aim(double to) {
     _set(() {
       _to = t = to;
       ended = false;
@@ -210,7 +216,6 @@ class _Mpv extends Engine {
     _since
       ..reset()
       ..start();
-    _p.seek(Duration(milliseconds: (to * 1000).round())).ignore();
   }
 
   @override
@@ -274,6 +279,19 @@ class _Web extends _Mpv {
     _on.add(_p.stream.error.listen((e) => _repacked && dur > 0 && !_waits(e) ? super._fail() : null));
   }
 
+  Timer? _last;
+
+  /// Every jump starts a download. The first goes at once, and of quick ones after it only the last.
+  @override
+  void seek(double to) {
+    final quick = _since.isRunning && _since.elapsedMilliseconds < 400;
+    _last?.cancel();
+    if (!quick) return super.seek(to);
+    _aim(to);
+    _last = Timer(const Duration(milliseconds: 300), () => super.seek(to));
+  }
+
+  void Function()? _unlisten;
   bool _repacked = false, _sealed = false;
   void Function(String)? _swap;
   void Function()? _close;
@@ -318,6 +336,8 @@ class _Web extends _Mpv {
   @override
   void dispose() {
     _limit?.cancel();
+    _last?.cancel();
+    _unlisten?.call();
     _close?.call();
     super.dispose();
   }
@@ -336,7 +356,9 @@ class _Web extends _Mpv {
   void open(String src, double from, {bool slow = false}) {
     _from = from.clamp(0, 99);
     void plain() => super.open(src, from, slow: slow);
-    src.contains('m3u8') ? plain() : _repack(src, plain).ignore();
+    if (!src.contains('m3u8')) return _repack(src, plain).ignore();
+    _unlisten = onStreamLost(super._fail);
+    plain();
   }
 
   @override
