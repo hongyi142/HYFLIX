@@ -8,8 +8,11 @@ import '../ui.dart';
 
 /// Asks for the file, link or torrent behind a movie or episode.
 class ChooseVideo extends StatefulWidget {
-  const ChooseVideo(this.ep, this.onPick, {super.key, this.small = false, this.download = false});
-  final int ep;
+  const ChooseVideo(this.ep, this.onPick, {super.key, this.small = false, this.download = false, this.many = 1, this.first = ''});
+
+  /// How many episodes need a video, and the name of the first.
+  final int ep, many;
+  final String first;
   final ValueChanged<String> onPick;
 
   /// Files already on this device need no download, so then it only takes links and torrents.
@@ -48,9 +51,9 @@ class _ChooseVideoState extends State<ChooseVideo> {
   Widget build(BuildContext context) => Over(
     small: widget.small,
     children: [
-      Semantics(header: true, child: T('Choose a video for this ${widget.ep == 0 ? 'movie' : 'episode'}', z: widget.small ? 22 : 28, w: 700, ls: -.02, h: 1.2, a: TextAlign.center)),
+      Semantics(header: true, child: T(widget.many > 1 ? tx('Choose a video for ${widget.many} episodes', '为 ${widget.many} 集选择视频') : 'Choose a video for this ${widget.ep == 0 ? 'movie' : 'episode'}', z: widget.small ? 22 : 28, w: 700, ls: -.02, h: 1.2, a: TextAlign.center)),
       const SizedBox(height: 10),
-      T(kIsWeb ? (app.torrents != 'Off' ? 'Play a file on this device, a direct link or a magnet link.' : 'Play a file on this device or a direct link.') : widget.download ? 'Download from a direct link, a magnet link or a torrent file.' : 'Play a file on this device, a direct link, a magnet link or a torrent file.', z: 16, c: const Color(0xffd9dae0), h: 1.5, a: TextAlign.center),
+      T(kIsWeb ? (app.torrents != 'Off' ? 'Play a file on this device, a direct link or a magnet link.' : 'Play a file on this device or a direct link.') : widget.many > 1 ? tx('One torrent can bring them all. A direct link brings only ${widget.first}.', '一个种子可以包含全部剧集。直接链接只能下载${widget.first}。') : widget.download ? 'Download from a direct link, a magnet link or a torrent file.' : 'Play a file on this device, a direct link, a magnet link or a torrent file.', z: 16, c: const Color(0xffd9dae0), h: 1.5, a: TextAlign.center),
       const SizedBox(height: 22),
       SizedBox(width: double.infinity, child: Btn(widget.download ? 'Choose a torrent file' : 'Choose a file', look: Look.white, onTap: pickFile)),
       if (fileErr.isNotEmpty) errorLine(fileErr),
@@ -116,9 +119,9 @@ class Over extends StatelessWidget {
 
 /// Full page that asks what to download.
 class ChooseDownload extends StatelessWidget {
-  const ChooseDownload(this.k, this.ep, this.onPick, {super.key});
+  const ChooseDownload(this.k, this.ep, this.onPick, {super.key, this.many = 1});
   final String k;
-  final int ep;
+  final int ep, many;
   final ValueChanged<String> onPick;
   @override
   Widget build(BuildContext context) => Screen(
@@ -126,7 +129,7 @@ class ChooseDownload extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         Art(k, still: ep == 0 ? null : episodesOf(k).elementAtOrNull(ep - 1)?.still, big: true),
-        ChooseVideo(ep, download: true, small: Fit(context).phone, (x) {
+        ChooseVideo(ep, download: true, many: many, first: epShort(k, ep), small: Fit(context).phone, (x) {
           Navigator.pop(context);
           onPick(x);
         }),

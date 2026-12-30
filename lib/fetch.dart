@@ -125,7 +125,7 @@ Future<String> _fetch(Download d, Directory dir, void Function() moved, Stop sto
   }
   d.note = 'TorBox is getting this file ready';
   moved();
-  final url = await TorBox(app.torboxKey, stop).link(d.src, d.k, d.ep, d.part, patience: const Duration(hours: 6));
+  final url = await TorBox(app.torboxKey, stop).link(d.src, d.k, d.ep, d.part, pack: app.dl.shared(d), patience: const Duration(hours: 6));
   d.note = '';
   return fetchLink(Uri.parse(url), dir, d, moved, stop);
 }
@@ -409,13 +409,18 @@ bool _hinted(String file, String hint) {
 
 /// The file in a torrent to use for a movie or episode. [chosen] is one the person picked before.
 /// [hint] is the add-on's file name for this link, which tells one film from the rest of a pack.
-Part partFor(List<Part> all, String k, int ep, String? chosen, {String? hint}) {
+/// [pack] is when several episodes were asked of the same torrent, so its only video can't stand for each of them.
+Part partFor(List<Part> all, String k, int ep, String? chosen, {String? hint, bool pack = false}) {
   final v = videosIn(all);
   if (v.isEmpty) throw const Trouble('There is no video in this torrent.');
   // By name, as TorBox and direct connections number files differently.
   final own = v.where((x) => x.name == chosen).firstOrNull;
   if (own != null) return own;
-  if (v.length == 1) return v.first;
+  if (v.length == 1) {
+    final e = pack ? episodesOf(k).elementAtOrNull(ep - 1) : null;
+    if (pack && (e == null || numbered(v, e, titleOf(k).seasons) == null)) throw const Trouble('This torrent doesn’t have this episode.');
+    return v.first;
+  }
   final t = titleOf(k), h = (hint ?? '').trim();
   final titles = [t.name, t.orig, '${t.j['orig'] ?? ''}'];
   if (ep > 0) {

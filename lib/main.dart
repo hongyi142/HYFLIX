@@ -231,7 +231,7 @@ class _ToastHostState extends State<ToastHost> with SingleTickerProviderStateMix
                                   if (t.undo != null) ...[
                                     const SizedBox(width: 16),
                                     Btn(
-                                      'Undo',
+                                      t.does,
                                       look: Look.white,
                                       h: 44,
                                       onTap: () {

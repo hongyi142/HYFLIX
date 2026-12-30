@@ -180,6 +180,6 @@ const words = {
   'Restart now': '立即重启', 'Open': '打开', 'Install': '安装', 'Couldn’t start the update. Try again.': '无法开始更新，请重试。', 'The file didn’t arrive in one piece. Try again.': '文件不完整，请重试。',
   'HYFLIX can’t change its own folder. Move the folder to Documents, then try again.': 'HYFLIX 无法更改自己的文件夹。请把文件夹移到“文档”，然后重试。',
   'Style and timing': '样式和时间', 'Original audio': '原声音轨', 'Found online': '网上找到', 'Shown together': '同时显示', 'Looking for more…': '正在查找更多…', 'Looking for subtitles…': '正在查找字幕…', 'No subtitles for this video': '此视频没有字幕',
-  'Add a file or link': '添加文件或链接', 'File on this device': '本设备上的文件', 'On this device': '在本设备上', 'Downloaded': '已下载', 'Torrent': '种子',
+  'Add a file or link': '添加文件或链接', 'File on this device': '本设备上的文件', 'On this device': '在本设备上', 'Downloaded': '已下载', 'Next episode': '下一集', 'Whole season': '整季', 'All episodes': '全部剧集', 'Choose episodes': '选择剧集', 'This torrent doesn’t have this episode.': '这个种子里没有这一集。', 'Torrent': '种子',
   'In this video': '视频自带', 'Can’t look online right now': '暂时无法上网查找',
 };
