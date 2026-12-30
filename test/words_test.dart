@@ -4,7 +4,7 @@ import 'package:hyflix/words.dart';
 
 /// Meant to stay as they are: brands, sample names, and words that are never drawn.
 const _keep = {
-  'HYFLIX', 'TorBox', 'Hana Lin', 'Inter', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Malgun Gothic', 'Yu Gothic', //
+  'HYFLIX', 'TorBox', 'Bangumi', 'Hana Lin', 'Inter', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Malgun Gothic', 'Yu Gothic', //
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'A-Z',
   'Dolby Vision', '2160p|4k|uhd', 'dv|dolby vision',
   'KEYFORMAT="identity"', 'vietnamese|tiếng việt|越南语',

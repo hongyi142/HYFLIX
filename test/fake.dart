@@ -24,6 +24,7 @@ Future<Json> fake(Query q) async => switch (q['page']) {
   'home' => {'popular': _some(10), 'episodes': _some(12, 10), 'top': _some(10, 20), 'movies': _some(14, 30), 'banner': title('m999', i: 1), 'shelves': [for (final (i, n) in const ['Top Trending Series', 'Top Trending Hong Kong Series'].indexed) {'name': n, 'items': _some(10, 70 + i * 10)}]},
   'browse' => {'featured': _some(4), 'fresh': _some(12), 'top': _some(10, 20), 'shelves': [for (final n in const {'Movies': ['Thriller', 'Action', 'Drama'], 'Shows': ['Chinese', 'Korean', 'Western'], 'Anime': ['Japanese', 'Donghua']}[q['type']]!) {'name': n, 'items': _some(16, 50)}]},
   'list' => {'items': _some(20, 100 * int.parse(q['n']!)), 'total': 33114, 'more': true},
+  'bangumi' => {'items': _some(6, 200)},
   'search' => {'items': q['q'] == 'zzz' ? [] : _some(20, 60)},
   _ => full(q['k']!),
 };

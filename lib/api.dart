@@ -15,6 +15,7 @@ class Api {
   Future<Json> Function(Query q) ask = _http;
   Future<Json> Function(Query q) askSource = _source;
   Future<Json> Function(Query q) askSubs = _subs;
+  Future<Json> Function(Query q) askDanmu = _danmu;
 
   final _got = <String, (DateTime, Json)>{};
   final _busy = <String, Future<Json>>{};
@@ -85,6 +86,7 @@ final _client = http.Client();
 Future<Json> _http(Query q) => _fetch('tmdb', q, const Duration(seconds: 25));
 Future<Json> _source(Query q) => _fetch('sources', q, const Duration(seconds: 45));
 Future<Json> _subs(Query q) => _fetch('subs', q, const Duration(seconds: 60));
+Future<Json> _danmu(Query q) => _fetch('danmu', q, const Duration(seconds: 90));
 
 Future<Json> _fetch(String name, Query q, Duration limit) => () async {
   final r = await _client.get(Uri.parse('$server/functions/v1/$name').replace(queryParameters: q), headers: {'apikey': serverKey});

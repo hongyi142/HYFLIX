@@ -89,6 +89,11 @@ const words = {
   'Playing now': '正在播放', 'Play now': '立即播放', 'Watch credits': '看片尾', 'This movie won’t play right now': '这部电影暂时无法播放', 'This episode won’t play right now': '这一集暂时无法播放',
 
   // Settings
+  'Add-ons': '扩展', 'Extras from other services. HYFLIX works the same without them.': '来自其他服务的扩展内容。不开启也不影响 HYFLIX 的使用。',
+  'Danmu': '弹幕', 'Danmu size': '弹幕大小', 'Danmu opacity': '弹幕不透明度', 'Shows viewers’ comments flying over the video. Best for Chinese shows, and not every video has them.': '在画面上显示观众的弹幕。国产剧集最多，并非每个视频都有。',
+  'Looking for danmu…': '正在查找弹幕…', 'No danmu for this video': '此视频没有弹幕', 'Can’t load comments. Press to try again': '弹幕加载失败，按此重试',
+  'Adds a row of new Chinese animation to Home, with the most followed first.': '在首页添加一行国漫新番，最受关注的排在最前。',
+  'New Chinese Animation': '国漫新番',
   'Filters': '筛选', 'Modern': '简洁', 'Advanced': '高级', 'Choose how you filter Movies, Shows and Anime.': '选择电影、剧集和动漫页面的筛选方式。', 'One row of popular categories.': '一行常用分类。', 'Separate rows for genre, region and year that you can combine.': '类型、地区和年份各占一行，可以组合使用。',
   'Account': '账号', 'Playback': '播放', 'Language': '语言', 'Small': '小', 'Medium': '中', 'Large': '大', 'Save': '保存', 'Change': '更改', 'Not available yet': '暂未开放',
   'Enter a name.': '请输入名字。', 'Name saved': '名字已保存', 'Enter your password to change your email.': '更改邮箱需要输入密码。', 'Open the links we sent to both addresses to finish': '请打开发送到新旧两个邮箱的链接来完成更改', 'Enter your current password.': '请输入当前密码。', 'Use at least 8 characters for the new one.': '新密码至少需要 8 个字符。', 'Password changed': '密码已更改',

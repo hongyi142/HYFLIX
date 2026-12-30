@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart' hide Title;
 import 'package:flutter/services.dart';
+import '../danmu.dart';
 import '../data.dart';
 import '../engine.dart';
 import '../fetch.dart';
@@ -473,6 +474,49 @@ class _PlayerState extends State<Player> {
     setState(() {});
   }
 
+  // ---------- Danmu, the comments that fly over the video
+
+  (String, int)? _danmuFor;
+
+  /// Null while looking, or when that failed.
+  List<Flyer>? _danmu;
+  bool _danmuFailed = false, _danmuHid = false;
+
+  Future<void> _comments() async {
+    final want = _danmuFor = (widget.k, ep);
+    _danmu = null;
+    _danmuFailed = false;
+    List<Flyer>? got;
+    try {
+      got = await findDanmu(widget.k, ep);
+    } catch (_) {} // The video matters more, so only the menu says so.
+    if (!mounted || _danmuFor != want) return;
+    setState(() {
+      _danmu = got;
+      _danmuFailed = got == null;
+    });
+  }
+
+  /// Faint behind the title and buttons, or neither can be read.
+  List<Widget> _flying(double z, {bool faint = false}) => [
+    if (app.flying && !_danmuHid && !adjust && !trim && _danmuFor == (widget.k, ep) && (_danmu?.isNotEmpty ?? false)) 
+      Positioned.fill(
+        child: AnimatedOpacity(
+          opacity: faint ? .25 : 1,
+          duration: ms(context, 250),
+          child: Danmu(engine!, _danmu!, z: z * danmuSizes[app.danmuSize]! / zoom, opacity: danmuOpacities[app.danmuOpacity]!),
+        ),
+      ),
+  ];
+
+  Widget _danmuRow() {
+    final n = _danmu?.length ?? 0;
+    if (_danmuFailed) return _choice('Danmu', 'Can’t load comments. Press to try again', false, () => setState(() => _comments().ignore()));
+    if (_danmu == null) return _quiet('Looking for danmu…');
+    if (n == 0) return _quiet('No danmu for this video');
+    return _choice('Danmu', tx('$n comments', '$n 条弹幕'), !_danmuHid, () => setState(() => _danmuHid = !_danmuHid));
+  }
+
   // ---------- Subtitles from the internet, for what the video doesn't have
 
   final _net = <String, _Net>{};
@@ -592,6 +636,7 @@ class _PlayerState extends State<Player> {
     on('volume', mute ? 0.0 : vol, () => e.volume(mute ? 0 : vol));
     on('delay', offset, () => e.delaySubs(offset));
     if (e.pictures.isEmpty) return;
+    if (app.flying && _danmuFor != (widget.k, ep)) _comments().ignore();
     // The menu lists only what is there, so it looks for both.
     for (final (lang, wants) in const [('en', ['English', 'Both']), ('zh', ['简体中文', 'Both'])]) {
       if ((menu == _Menu.subs || _handIn == null && wants.contains(app.sub)) && _subIn(lang) == null && !_net.containsKey(lang)) _online(lang).ignore();
@@ -1485,6 +1530,7 @@ class _PlayerState extends State<Player> {
               ),
               Positioned(left: 0, right: 0, bottom: 0, height: small ? h * .6 : 320, child: _fade(_slide != null || trim || (small ? upSmall : up), const Scrim([(0, Color(0xe0000000)), (.12, Color(0xe0000000)), (.5, Color(0x80000000)), (1, Color(0x00000000))]))),
               if (!off && engine!.buffering && !(small && upSmall)) Center(child: SizedBox.square(dimension: 44, child: CircularProgressIndicator(strokeWidth: 3, color: white, semanticsLabel: tr('Loading')))),
+              if (!off) ..._flying(small ? 17 : 26, faint: upSmall),
               if (!off) ..._cues(small, w),
               if (!off) _subtitles(small, up, h, cover),
               if (off) failed || !finding && which == null && !_anew ? _fail(small) : _ask(small),
@@ -2014,6 +2060,7 @@ class _PlayerState extends State<Player> {
         })
       else if (all.isEmpty)
         _quiet('No subtitles for this video'),
+      if (app.flying) _danmuRow(),
       Tap(
         r: 14,
         label: 'Style and timing',
@@ -2056,6 +2103,12 @@ class _PlayerState extends State<Player> {
       ],
     ),
     if (box.on) Padding(padding: const EdgeInsets.only(top: 10), child: SizedBox(width: double.infinity, child: Btn('Move or resize the box', h: 44, onTap: startAdjust))),
+    if (app.flying) ...[
+      _head2('Danmu size', 20),
+      _seg(danmuSizes.keys.toList(), app.danmuSize, (v) => app.danmuSize = v),
+      _head2('Danmu opacity', 16),
+      _seg(danmuOpacities.keys.toList(), app.danmuOpacity, (v) => app.danmuOpacity = v),
+    ],
   ];
 
   Widget _tuneMenu() => Column(
@@ -2439,6 +2492,7 @@ class _PlayerState extends State<Player> {
               children: [
                 _picture,
                 _touch(s.width, const Scrim([(0, Color(0xbf000000)), (.6, Color(0x1a000000)), (1, Color(0x73000000))])),
+                ..._flying(14),
                 ..._cues(true, s.width),
                 if (box.on) Positioned.fromRect(rect: cover, child: IgnorePointer(child: ColoredBox(color: Color.fromRGBO(0, 0, 0, box.dark / 100)))),
                 // Above the time bar, which always shows here.

@@ -139,3 +139,16 @@ export function trailer(all: Any[], lang: string): string {
   const score = (v: Any) => (v.type === "Trailer" ? 100 : 0) + (v.iso_639_1 === own ? 20 : v.iso_639_1 === "en" ? 10 : 0) + (v.official ? 5 : 0);
   return all.filter((v) => v.site === "YouTube" && /^[\w-]{11}$/.test(v.key) && (v.type === "Trailer" || v.type === "Teaser")).sort((a, b) => score(b) - score(a))[0]?.key ?? "";
 }
+
+const plain = (s: string) => s.toLowerCase().replace(/[\s·:：!！?？,，.。\-—~～《》]/g, "");
+const PART = /\s*(第[一二三四五六七八九十\d]+[季部期].*|最终季.*|完结季.*|part\s*\d+.*|[ⅡⅢⅣⅤⅥ].*|[贰叁肆伍陆柒捌玖拾]|\d{1,2}(\s.*)?)$/i;
+
+/** A Bangumi entry's names, without the season: it lists every season apart, TMDB keeps them together. */
+export function names(x: Any): string[] {
+  const all = [x.name_cn, x.name].filter(Boolean) as string[];
+  return [...new Set(all.flatMap((n) => [n, n.replace(PART, "")]).map((n) => n.trim()).filter((n) => n.length > 1))];
+}
+
+/** The Chinese animated series among TMDB's [found] with exactly this name, so a drama or film of the same story is never taken for it. */
+export const same = (name: string, found: Any[]) =>
+  found.find((t) => t.poster_path && !t.adult && t.original_language === "zh" && t.genre_ids?.includes(16) && [t.name, t.original_name].some((n) => n && plain(n) === plain(name)));

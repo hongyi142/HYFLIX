@@ -8,6 +8,8 @@ import 'package:url_launcher/url_launcher.dart' show launchUrl;
 import '../account.dart';
 import '../shell.dart';
 import '../api.dart';
+import '../data.dart';
+import '../load.dart';
 import '../fetch.dart';
 import '../remote.dart';
 import '../source.dart';
@@ -17,10 +19,10 @@ import '../ui.dart';
 import 'library.dart' show gb, usedMb;
 
 /// Browsers can't save downloads; everything else is there, torrents through TorBox.
-const _sections = ['Account', 'Playback', 'Sources', 'Subtitles', 'Filters', if (!kIsWeb) 'Downloads', 'Language'];
+const _sections = ['Account', 'Playback', 'Sources', 'Subtitles', 'Filters', 'Add-ons', if (!kIsWeb) 'Downloads', 'Language'];
 const subSizes = {'Small': .8, 'Medium': 1.0, 'Large': 1.25};
 
-/// Seven sections. Everything edits in place. Phones start from the list.
+/// Eight sections. Everything edits in place. Phones start from the list.
 class Settings extends StatefulWidget {
   const Settings({super.key});
   @override
@@ -204,7 +206,7 @@ class _SettingsState extends State<Settings> {
   );
 
   Widget _list(Fit f) {
-    final vals = {'Account': app.email, 'Playback': kIsWeb ? '' : app.quality, 'Sources': app.sourceOrder, 'Subtitles': app.sub, 'Filters': app.advancedFilters ? 'Advanced' : 'Modern', 'Downloads': app.dlQuality, 'Language': app.language};
+    final vals = {'Account': app.email, 'Playback': kIsWeb ? '' : app.quality, 'Sources': app.sourceOrder, 'Subtitles': app.sub, 'Filters': app.advancedFilters ? 'Advanced' : 'Modern', 'Add-ons': app.bangumi || app.flying ? [if (app.bangumi) 'Bangumi', if (app.flying) tr('Danmu')].join(', ') : 'Off', 'Downloads': app.dlQuality, 'Language': app.language};
     return _group([
       for (final n in _sections)
         Tap(
@@ -319,6 +321,7 @@ class _SettingsState extends State<Settings> {
     'Sources' => _sources(f),
     'Subtitles' => _subtitles(f),
     'Filters' => _filters(f),
+    'Add-ons' => _addons(f),
     'Downloads' => _downloads(f),
     _ => [
       const T('Changes menus and show titles. Subtitles and audio have their own settings.', z: 16, w: 400, c: mute, h: 1.5),
@@ -482,6 +485,86 @@ class _SettingsState extends State<Settings> {
       const SizedBox(height: 20),
       f.phone ? Column(spacing: 16, children: [m, x]) : Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 22, children: [Expanded(child: m), Expanded(child: x)]),
     ];
+  }
+
+  List<Widget> _addons(Fit f) {
+    Widget card(List<Title> l) => _addon(f, 'Bangumi', 'Adds a row of new Chinese animation to Home, with the most followed first.', l, app.bangumi, (v) => app.bangumi = v);
+    // Until Bangumi has answered, its card borrows what Home already shows.
+    final spare = card(_home('Top Trending Chinese Animation'));
+    return [
+      const T('Extras from other services. HYFLIX works the same without them.', z: 16, w: 400, c: mute, h: 1.5),
+      const SizedBox(height: 20),
+      Load(const {'page': 'bangumi'}, wait: spare, fail: (_) => spare, (context, d) => titlesIn(d['items']).isEmpty ? spare : card(titlesIn(d['items']))),
+      if (!kIsWeb) const SizedBox(height: 16),
+      if (!kIsWeb) _addon(f, 'Danmu', 'Shows viewers’ comments flying over the video. Best for Chinese shows, and not every video has them.', _home('Top Trending Series'), app.danmu, (v) => app.danmu = v, flying: true),
+    ];
+  }
+
+  /// A row that Home already has.
+  List<Title> _home(String name) => [for (final s in api.peek(const {'page': 'home'})?['shelves'] as List? ?? const []) if (s['name'] == name) ...titlesIn(s['items'])];
+
+  /// A wide card with what the add-on brings. The pictures light up when it is on.
+  Widget _addon(Fit f, String name, String what, List<Title> l, bool on, ValueChanged<bool> set, {bool flying = false}) {
+    final p = f.phone, h = p ? 178.0 : 236.0, pics = [for (final t in l) if (t.poster.isNotEmpty) t].take(8).toList();
+    return Tap(
+      r: 24,
+      toggled: on,
+      label: '${tr(name)}. ${tr(what)}',
+      onTap: () => app.update(() => set(!on)),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(24),
+        child: ColoredBox(
+          color: panel,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: h,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // Ends just above the fade, or its edge shows as a line.
+                    Positioned.fill(
+                      bottom: 2,
+                      child: AnimatedOpacity(
+                        opacity: on ? 1 : .42,
+                        duration: ms(context, 350),
+                        curve: settle,
+                        child: OverflowBox(
+                          alignment: Alignment.topLeft,
+                          maxWidth: double.infinity,
+                          child: Row(spacing: 3, children: [for (final t in pics) SizedBox(width: h * 2 / 3, height: h, child: netImage(t.poster, 'w500', const SizedBox()))]),
+                        ),
+                      ),
+                    ),
+                    if (flying)
+                      for (final (i, x) in const ['前方高能', '哈哈哈哈哈', '名场面来了', '这段太好看了', '泪目'].indexed)
+                        Positioned(
+                          left: (p ? 300 : 620) * const [.06, .5, .24, .72, .02][i],
+                          top: h * const [.07, .14, .29, .36, .5][i],
+                          child: ExcludeSemantics(child: AnimatedOpacity(opacity: on ? 1 : .5, duration: ms(context, 350), child: Text(x, style: ts(p ? 16 : 21, w: 600, sh: const [Shadow(blurRadius: 4, offset: Offset(0, 1))])))),
+                        ),
+                    Scrim([(0, panel), (.06, panel), (.7, panel.withValues(alpha: 0))]),
+                    Positioned(left: p ? 18 : 26, right: 18, bottom: p ? 4 : 6, child: T(tr(name), z: p ? 28 : 34, w: 700, ls: -.028, h: 1.15)),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(p ? 18 : 26, 4, p ? 18 : 26, p ? 18 : 24),
+                child: Row(
+                  children: [
+                    Expanded(child: T(what, z: p ? 15 : 16, w: 400, c: soft, h: 1.45)),
+                    SizedBox(width: p ? 16 : 28),
+                    // The whole card is the switch.
+                    ExcludeSemantics(child: ExcludeFocus(child: IgnorePointer(child: Switcher(name, on, (_) {})))),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   List<Widget> _downloads(Fit f) {

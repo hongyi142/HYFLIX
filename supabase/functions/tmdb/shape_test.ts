@@ -1,5 +1,5 @@
 import { test } from "node:test";
-import { good, item, mix, queries, soon, today, trailer } from "./shape.ts";
+import { good, item, mix, names, queries, same as match, soon, today, trailer } from "./shape.ts";
 
 const same = (a: unknown, b: unknown) => {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${JSON.stringify(a)} is not ${JSON.stringify(b)}`);
@@ -36,4 +36,12 @@ test("trailers", () => {
   const v = (key: string, type: string, iso_639_1: string, official = true, site = "YouTube") => ({ key: key.repeat(11), type, iso_639_1, official, site });
   const all = [v("a", "Teaser", "zh"), v("b", "Trailer", "en", false), v("c", "Trailer", "en"), v("d", "Trailer", "zh"), v("e", "Clip", "en"), v("f", "Trailer", "en", true, "Vimeo")];
   same([trailer(all, "en-US")[0], trailer(all, "zh-CN")[0], trailer(all.slice(0, 1), "en-US")[0], trailer([v("e", "Clip", "en")], "en-US")], ["c", "d", "a", ""]);
+});
+
+test("finds a Bangumi series on TMDB, whatever its season", () => {
+  same(names({ name: "时光代理人Ⅲ Part One", name_cn: "时光代理人 第三季 Part 1" }).includes("时光代理人"), true);
+  same(names({ name: "牧神记 伍", name_cn: "牧神记5" }).includes("牧神记"), true);
+  same(names({ name: "火旺", name_cn: "火旺" }), ["火旺"]);
+  const t = { poster_path: "p", original_language: "zh", name: "雪中悍刀行" };
+  same(match("雪中悍刀行", [{ ...t, id: 1, genre_ids: [18] }, { ...t, id: 2, genre_ids: [16] }])?.id, 2);
 });
