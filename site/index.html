@@ -3,252 +3,230 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fbfbfd">
+<script>
+// Before anything is drawn, so the page never flashes the other look. Follows the device until someone chooses.
+try { var look = localStorage.look; } catch {}
+document.documentElement.classList.toggle("dark", look ? look === "dark" : matchMedia("(prefers-color-scheme: dark)").matches);
+</script>
 <title>Download HYFLIX</title>
 <meta name="description" content="Movies, shows and anime on your TV, computer and phone. Download HYFLIX for Android TV, Android, Windows and Mac.">
-<meta name="theme-color" content="#000000">
 <link rel="icon" type="image/png" href="/download/favicon.png">
 <link rel="preload" href="/download/inter.woff2" as="font" type="font/woff2" crossorigin>
 <style>
 @font-face { font-family: Inter; src: url(/download/inter.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
-/* Sizes and spacing follow apple.com: 80, 56, 32, 21, 17 and 12. Apple devices use their own font. */
-:root { --ink: #f5f5f7; --soft: #98989d; --tile: #161617; --head: -.028em; color-scheme: dark; }
-@supports (font: -apple-system-body) { :root { --head: -.012em; } }
-:root:lang(zh-Hans) { --head: 0; }
+:root { --page: #fff; --band: #f1f1f4; --tile: #f5f5f7; --ink: #111; --soft: #6e6e73; --line: #d2d2d7; --link: #0066cc; --bar: rgba(251,251,253,.8); --fill: #111; --on: #fff; --cast: rgba(0,0,0,.28); --near: rgba(0,0,0,.22); --edge: #111; --tight: -.035em; color-scheme: light; }
+.dark { --page: #000; --band: #101012; --tile: #161617; --ink: #f5f5f7; --soft: #98989d; --line: #333336; --link: #2997ff; --bar: rgba(16,16,18,.8); --fill: #f5f5f7; --on: #000; --cast: #000; --near: #000; --edge: #3a3a3d; color-scheme: dark; }
+@supports (font: -apple-system-body) { :root { --tight: -.02em; } }
+:root:lang(zh-Hans) { --tight: 0; }
 * { box-sizing: border-box; }
-[hidden] { display: none !important; }
-html { scroll-behavior: smooth; }
-body { margin: 0; background: #000; color: var(--ink); font: 400 1.0625rem/1.47 -apple-system, Inter, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; letter-spacing: -.012em; text-align: center; -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+html { scroll-behavior: smooth; scroll-padding-top: 5rem; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 400 1.0625rem/1.47 -apple-system, Inter, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; letter-spacing: -.012em; -webkit-font-smoothing: antialiased; overflow-x: clip; }
 h1, h2, h3, p, ol { margin: 0; }
-h1, h2, h3 { font-weight: 600; letter-spacing: var(--head); text-wrap: balance; }
-button { font: inherit; letter-spacing: inherit; color: inherit; cursor: pointer; }
-a { color: inherit; }
-a:focus-visible, button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+button { font: inherit; letter-spacing: inherit; color: inherit; cursor: pointer; background: none; border: 0; }
+a { color: var(--link); text-decoration: none; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
+.w { width: min(100% - 2.5rem, 76rem); margin-inline: auto; }
 
-header { max-width: 64rem; margin: 0 auto; padding: 0 1.375rem; height: 3.25rem; display: flex; align-items: center; justify-content: space-between; }
-header img { height: 1.625rem; width: auto; display: block; }
-#lang { min-height: 2.75rem; margin-right: -.75rem; padding: 0 .75rem; border: 0; background: none; font-size: .875rem; color: #d2d2d7; }
+header { position: sticky; top: 0; z-index: 9; background: var(--bar); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%); }
+header .w { height: 3.25rem; display: flex; align-items: center; gap: .25rem; max-width: 64rem; }
+.logo { margin-right: auto; }
+.logo img { height: 1.75rem; width: auto; }
+.night, .dark .day { display: none; }
+.day, .dark .night { display: block; }
+#look { width: 2.75rem; height: 2.75rem; margin-right: .5rem; display: grid; place-items: center; color: var(--soft); border-radius: 50%; transition: transform .1s ease-out; }
+#look:active { transform: scale(.94); }
+#look svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#lang { min-height: 2.75rem; padding: 0 clamp(.25rem, 2vw, .875rem); white-space: nowrap; font-size: .875rem; color: var(--soft); }
+.button { display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; padding: .5rem 1.375rem; border-radius: 62rem; font-weight: 500; background: var(--fill); color: var(--on); white-space: nowrap; transition: transform .1s ease-out, opacity .2s; }
+.button:active, .dev:active { transform: scale(.97); }
+header .button { min-height: 2rem; padding: .25rem .9375rem; font-size: .875rem; position: relative; }
+header .button::after { content: ""; position: absolute; inset: -.375rem 0; }
 
-.hero { padding: clamp(3.5rem, 9vh, 6rem) 1.375rem 0; }
-h1 { font-size: clamp(3rem, 7vw, 5rem); line-height: 1.05; }
-.lead { max-width: 33rem; margin: 1.125rem auto 0; font-size: clamp(1.1875rem, 1.8vw, 1.3125rem); line-height: 1.38; font-weight: 500; color: var(--soft); text-wrap: balance; }
-.acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .5rem 1.75rem; margin-top: 1.75rem; }
-.button { display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; padding: .5rem 1.375rem; border-radius: 62rem; font-weight: 500; color: #000; background: var(--ink); text-decoration: none; white-space: nowrap; transition: transform .1s ease-out, background-color .2s; }
-.button:active { transform: scale(.97); }
-.more { display: inline-flex; align-items: center; min-height: 2.75rem; text-decoration: none; }
-.more::after { content: ""; width: .4375rem; height: .4375rem; margin-left: .4375rem; border: solid; border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
-#note { min-height: 1.5em; margin-top: .75rem; font-size: .75rem; letter-spacing: 0; color: var(--soft); }
-.hero .tv { margin: clamp(2.5rem, 7vh, 4.5rem) auto 0; width: min(100%, 72rem); animation: rise 1s cubic-bezier(.2, .8, .2, 1) both; }
-@keyframes rise { from { opacity: 0; transform: translateY(24px) scale(.985); } }
+.hero { background: linear-gradient(var(--band) 72%, var(--page) 72%); padding-top: clamp(3.5rem, 9vh, 6.5rem); text-align: center; }
+.icon { width: 5.25rem; height: 5.25rem; border-radius: 23%; display: block; margin: 0 auto 1rem; box-shadow: 0 .25rem 1rem rgba(0,0,0,.16); }
+.name { font-size: 1.5rem; line-height: 1.17; font-weight: 600; }
+h1, .big { font-weight: 700; font-size: clamp(2.75rem, 8.2vw, 7rem); line-height: .98; letter-spacing: var(--tight); }
+h1 { margin-top: .625rem; }
+:lang(zh-Hans) h1, :lang(zh-Hans) .big { line-height: 1.14; font-size: clamp(2.5rem, 7.4vw, 6.25rem); }
+.acts { margin-top: 2rem; }
+.note { min-height: 1.5em; margin-top: .75rem; font-size: .8125rem; letter-spacing: 0; color: var(--soft); }
+.tv { position: relative; padding: clamp(2px, .3vw, 4px); background: #0a0a0b; border-radius: 3px; box-shadow: 0 0 0 1px var(--edge), .5rem .625rem 1.25rem var(--near), clamp(1rem, 4vw, 3.5rem) clamp(1rem, 4vw, 3.25rem) clamp(2rem, 6vw, 5rem) var(--cast); }
+.tv img, .lap img, .tab img, .ph img { display: block; width: 100%; height: auto; }
+.hero .tv { margin-top: clamp(2.5rem, 6vh, 4rem); animation: rise 1s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(28px) scale(.985); } }
 
-#devices { padding: clamp(6rem, 15vh, 10rem) 1.375rem 0; }
-h2 { font-size: clamp(2.25rem, 5vw, 3.5rem); line-height: 1.07; }
-#tabs { position: relative; display: inline-flex; margin-top: 2.25rem; padding: .25rem; border-radius: 62rem; background: #1d1d1f; }
-#tabs button { position: relative; min-height: 2.75rem; padding: 0 1.5rem; border: 0; border-radius: 62rem; background: none; font-weight: 500; color: #d2d2d7; transition: color .2s, transform .1s ease-out; }
-#tabs button:active { transform: scale(.97); }
-#tabs [aria-selected=true] { color: #000; }
-#thumb { position: absolute; left: 0; top: .25rem; height: 2.75rem; border-radius: 62rem; background: var(--ink); transition: transform .4s cubic-bezier(.2, .9, .25, 1), width .4s cubic-bezier(.2, .9, .25, 1); }
+.say { max-width: 54rem; padding: clamp(6rem, 15vh, 10rem) 0 0; text-align: center; font-size: clamp(1.375rem, 2.7vw, 2rem); line-height: 1.28; font-weight: 600; letter-spacing: calc(var(--tight) * .6); text-wrap: balance; }
 
-article { max-width: 61.25rem; margin: 0 auto; }
-.in .stage { animation: rise .5s cubic-bezier(.2, .8, .2, 1) both; }
-.stage { position: relative; height: clamp(15rem, 54vw, 32rem); margin-top: 3rem; display: flex; align-items: flex-end; justify-content: center; }
-.glass { position: relative; isolation: isolate; overflow: hidden; background: #0b0b0d; }
-.glass > img { display: block; width: 100%; height: auto; }
-.tv { position: relative; width: min(100%, 52rem); padding: clamp(3px, .5vw, 6px); border-radius: clamp(6px, .8vw, 10px); background: #0c0c0d; box-shadow: 0 0 0 1px #3a3a3d; }
-.tv .glass { border-radius: clamp(3px, .5vw, 5px); }
-.stage .tv { margin-bottom: 1.5rem; }
-.tv::before, .tv::after { content: ""; position: absolute; top: calc(100% + 1px); left: 16%; width: .375rem; height: 1.5rem; background: #3a3a3d; transform: skewX(-20deg); }
-.tv::after { left: auto; right: 16%; transform: skewX(20deg); }
-.laptop { position: relative; width: min(86%, 45rem); margin-bottom: .875rem; padding: .5rem .5rem .625rem; border-radius: 1rem 1rem 0 0; background: #0c0c0d; box-shadow: 0 0 0 1px #3a3a3d; }
-.laptop .glass { border-radius: .5rem .5rem 0 0; }
-.laptop::after { content: ""; position: absolute; top: 100%; left: -7%; right: -7%; height: .875rem; border-radius: .125rem .125rem .875rem .875rem; background: linear-gradient(#59595e, #2a2a2d); }
-.bar { height: 1.5rem; padding: 0 .75rem; display: flex; align-items: center; gap: .4375rem; background: #29292c; }
-.win { justify-content: flex-end; }
-.bar u { width: .625rem; height: .625rem; border-radius: 50%; background: #ff5f57; }
-.bar u:nth-child(2) { background: #febc2e; }
-.bar u:nth-child(3) { background: #28c840; }
-.tablet { width: 72%; margin-right: 13%; padding: .75rem; border-radius: 1.5rem; background: #0c0c0d; box-shadow: 0 0 0 1px #48484b; }
-.tablet .glass { border-radius: .875rem; }
-.phone { position: absolute; z-index: 1; right: 5%; bottom: 0; width: 22%; padding: .375rem; border-radius: clamp(1.125rem, 3.4vw, 2.25rem); background: #0c0c0d; box-shadow: 0 0 0 1px #5a5a5e, 0 0 0 8px #000; }
-.phone .glass { border-radius: clamp(.875rem, 3vw, 1.875rem); }
+.two { padding-top: clamp(6rem, 16vh, 10rem); }
+h2.mid { font-size: clamp(2rem, 4vw, 3rem); line-height: 1.08; font-weight: 600; letter-spacing: calc(var(--tight) * .7); text-wrap: balance; }
+.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; margin-top: 2.5rem; }
+.pic { display: grid; place-items: center; aspect-ratio: 1.4; padding: 8%; border-radius: 1.125rem; background: var(--tile); }
+.pic .tv { width: 100%; box-shadow: 0 0 0 1px var(--edge), .75rem .75rem 1.75rem var(--cast); }
+.cards p { margin: 1.25rem 1.25rem 0; max-width: 29rem; font-size: 1.1875rem; line-height: 1.32; font-weight: 600; color: var(--soft); text-wrap: pretty; }
+.cards b { font-weight: 600; color: var(--ink); }
 
-.get { margin-top: 3.5rem; }
-h3 { font-size: clamp(1.75rem, 3vw, 2rem); line-height: 1.12; }
-.get p { margin-top: .5rem; color: var(--soft); text-wrap: balance; }
-.get .button { margin-top: 1.375rem; }
-ol { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.25rem; margin-top: 3.5rem; padding: 0; list-style: none; counter-reset: step; text-align: left; }
-li { counter-increment: step; min-height: 11rem; padding: 1.75rem; border-radius: 1.75rem; background: var(--tile); }
-li::before { content: counter(step); display: block; margin-bottom: .625rem; font-size: 1.3125rem; font-weight: 600; color: var(--soft); }
+.screens { margin-top: clamp(7rem, 18vh, 12rem); padding-top: clamp(5rem, 12vh, 8rem); background: linear-gradient(var(--band) 62%, var(--page) 62%); }
+.line { position: relative; margin-top: clamp(2.5rem, 6vh, 4rem); padding-bottom: 15%; }
+.lap, .tab, .ph { position: absolute; background: #0a0a0b; box-shadow: 0 0 0 1px #4a4a4e, 0 1.25rem 2.5rem -.5rem var(--cast); }
+.lap { width: 40%; left: 40%; bottom: 1.2%; padding: .6% .6% .8%; border-radius: clamp(5px, .9vw, .8rem) clamp(5px, .9vw, .8rem) 0 0; }
+.lap::after { content: ""; position: absolute; top: 100%; left: -7%; right: -7%; height: clamp(4px, .8vw, .7rem); border-radius: 0 0 62rem 62rem; background: linear-gradient(#c9c9ce, #77777c); }
+.tab { width: 32%; left: 15%; bottom: 0; padding: .9%; border-radius: clamp(6px, 1.5vw, 1.375rem); }
+.tab img { border-radius: clamp(3px, .8vw, .6875rem); }
+.ph { width: 10%; left: 43.5%; bottom: 0; padding: .4%; border-radius: clamp(6px, 1.5vw, 1.25rem); }
+.ph img { border-radius: clamp(4px, 1.2vw, 1rem); }
+
+#get { padding-top: clamp(6rem, 15vh, 9rem); text-align: center; }
+.sub { max-width: 39rem; margin: 1rem auto 0; font-size: 1.1875rem; line-height: 1.4; font-weight: 500; color: var(--soft); text-wrap: balance; }
+#devs { display: grid; grid-template-columns: repeat(5, 1fr); gap: .5rem; max-width: 58rem; margin: 3.5rem auto 0; }
+.dev { padding: 1.5rem .5rem 1.25rem; border-radius: 1.125rem; font-weight: 600; line-height: 1.25; transition: background-color .25s, transform .1s ease-out; }
+.dev svg { display: block; height: 3rem; width: 4rem; margin: 0 auto .875rem; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
+.dev[aria-selected=true] { background: var(--tile); }
+.panel { max-width: 58rem; margin: .5rem auto 0; padding: clamp(2rem, 5vw, 3.25rem) clamp(1.375rem, 5vw, 3.25rem); border-radius: 1.75rem; background: var(--tile); }
+.panel.in > * { animation: fade .35s ease-out both; }
+@keyframes fade { from { opacity: 0; } }
+h3 { font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1.12; font-weight: 600; letter-spacing: calc(var(--tight) * .6); }
+.req { margin-top: .5rem; color: var(--soft); }
+.panel .button { margin-top: 1.5rem; }
+ol { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2.25rem; margin-top: 2.75rem; padding: 2rem 0 0; border-top: 1px solid var(--line); list-style: none; counter-reset: s; text-align: left; }
+li { counter-increment: s; }
+li::before { content: counter(s); display: block; margin-bottom: .25rem; font-size: 1.3125rem; font-weight: 600; color: var(--soft); }
 li b { font-weight: 600; }
 
-.apple { margin-top: 5rem; color: var(--soft); }
-.apple .more { color: var(--ink); margin-left: .375rem; }
-footer { max-width: 61.25rem; margin: 6rem auto 0; padding: 1.25rem 1.375rem 2rem; font-size: .75rem; line-height: 1.5; letter-spacing: 0; color: var(--soft); }
-footer::before { content: ""; display: block; height: 1px; margin-bottom: 1.25rem; background: #2c2c2e; }
+footer { margin-top: clamp(6rem, 14vh, 9rem); padding: 1.25rem 0 2rem; background: var(--band); font-size: .75rem; line-height: 1.5; letter-spacing: 0; color: var(--soft); }
+footer .w { max-width: 58rem; }
 
-@media (hover: hover) { .button:hover { background: #fff; } .more:hover { text-decoration: underline; text-underline-offset: 3px; } #lang:hover, #tabs button:not([aria-selected=true]):hover { color: #fff; } }
+@supports (animation-timeline: view()) { @media (prefers-reduced-motion: no-preference) { .cards > div, .line { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% entry 45%; } } }
+@media (hover: hover) { .button:hover { opacity: .86; } .dev:not([aria-selected=true]):hover { background: color-mix(in srgb, var(--tile) 60%, transparent); } #lang:hover, #look:hover { color: var(--ink); } }
 @media (max-width: 760px) {
-  .hero, #devices { padding-left: 1.25rem; padding-right: 1.25rem; }
-  .hero .tv { width: 100%; }
-  #tabs { display: flex; }
-  #tabs button { flex: 1 1 auto; padding: 0 .5rem; font-size: .9375rem; }
-  .stage { height: 60vw; margin-top: 2rem; }
-  .tablet { width: 80%; margin-right: 18%; padding: .375rem; border-radius: .75rem; }
-  .tablet .glass { border-radius: .4375rem; }
-  .phone { right: 0; width: 27%; padding: .1875rem; box-shadow: 0 0 0 1px #5a5a5e, 0 0 0 4px #000; }
-  .bar { height: .875rem; padding: 0 .5rem; gap: .25rem; }
-  .bar u { width: .3125rem; height: .3125rem; }
-  .bar svg { height: .375rem; }
-  .get { margin-top: 2.5rem; }
-  ol { grid-template-columns: 1fr; gap: .75rem; margin-top: 2.5rem; }
-  li { display: flex; gap: 1rem; min-height: 0; padding: 1.25rem 1.375rem; border-radius: 1.25rem; }
-  li::before { margin: 0; line-height: 1.2; }
-  .apple .more { margin: 0; }
+  .icon { width: 4.25rem; height: 4.25rem; }
+  .name { font-size: 1.1875rem; }
+  h1, .big { line-height: 1.04; }
+  .big { font-size: min(2.5rem, 10.6vw); }
+  .cards { grid-template-columns: 1fr; gap: 2.5rem; }
+  .cards p { margin-inline: .25rem; font-size: 1.0625rem; }
+  .line { padding-bottom: 22%; }
+  .lap { width: 48%; left: 43%; } .tab { width: 40%; left: 4%; } .ph { width: 14%; left: 37%; }
+  #devs { grid-template-columns: repeat(6, 1fr); gap: .25rem; margin-top: 2.5rem; }
+  .dev { grid-column: span 2; padding: 1rem .25rem; font-size: .9375rem; }
+  .dev:nth-child(n+4) { grid-column: span 3; }
+  .dev svg { height: 2.5rem; margin-bottom: .625rem; }
+  ol { grid-template-columns: 1fr; gap: 1.125rem; margin-top: 2rem; padding-top: 1.5rem; }
+  li { display: flex; gap: .875rem; } li::before { margin: 0; line-height: 1.2; }
 }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; animation: none !important; } }
-@media (prefers-contrast: more) { :root { --soft: #e0e0e4; } li, #tabs { box-shadow: 0 0 0 1px #fff; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { animation: none !important; transition: none !important; } }
+@media (prefers-reduced-transparency: reduce) { header { background: var(--band); backdrop-filter: none; -webkit-backdrop-filter: none; } }
+@media (prefers-contrast: more) { :root { --soft: #333; } .dark { --soft: #e0e0e4; } .dev[aria-selected=true] { box-shadow: 0 0 0 2px; } }
+
 </style>
 </head>
 <body>
-<header>
-  <a href="/" aria-label="HYFLIX"><img src="/download/logo.png" alt="" width="280" height="96"></a>
-  <button id="lang" type="button" lang="zh" aria-label="中文, switch to Chinese">中文</button>
-</header>
+<header><div class="w"><a class="logo" href="/" aria-label="HYFLIX"><img class="day" src="/download/logo-light.png" alt="" width="280" height="96"><img class="night" src="/download/logo.png" alt="" width="280" height="96"></a><button id="lang" type="button"></button><button id="look" type="button"><svg class="day" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/></svg><svg class="night" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400"/></svg></button><a class="button go" href="https://github.com/hongyi142/HYFLIX/releases/latest">Download</a></div></header>
 <main>
   <section class="hero">
-    <h1 data-zh="随处畅看。">Watch anywhere.</h1>
-    <p class="lead" data-zh="电影、剧集和动漫，电视、电脑和手机都能看。免费，为你而做。">Movies, shows and anime on your TV, computer and phone. Free and built for you.</p>
-    <div class="acts">
-      <a class="button" id="main" href="#devices"><span>Download HYFLIX</span></a>
-      <a class="more" href="#devices" data-zh="所有设备">All devices</a>
-    </div>
-    <p id="note" role="status"></p>
-    <div class="tv" aria-hidden="true"><div class="glass"><img src="/download/shots/hero.webp" data-zh-src="/download/shots/hero-zh.webp" alt="" width="2160" height="1215" fetchpriority="high"></div></div>
+    <img class="icon" src="/download/icon.png" alt="" width="512" height="512">
+    <p class="name" data-zh="HYFLIX 应用">The HYFLIX app</p>
+    <h1 data-zh="每一晚，&lt;br&gt;都是电影夜。">Movie night.<br>Any night.</h1>
+    <div class="acts"><a class="button go main" href="https://github.com/hongyi142/HYFLIX/releases/latest">Download HYFLIX</a></div>
+    <p class="note" role="status"></p>
+    <div class="w"><div class="tv"><img src="/download/shots/hero.webp" data-zh-src="/download/shots/hero-zh.webp" alt="HYFLIX Home on a TV" width="2160" height="1215" fetchpriority="high"></div></div>
   </section>
-  <section id="devices">
-    <h2 data-zh="每块屏幕，都是影院。">Made for every screen.</h2>
-    <div id="tabs" role="tablist" aria-label="Devices" data-zh-label="设备" hidden><i id="thumb"></i><button type="button" role="tab" id="tab-tv" aria-controls="tv"><span data-zh="电视">TV</span></button><button type="button" role="tab" id="tab-phone" aria-controls="phone"><span data-zh="手机">Phone</span></button><button type="button" role="tab" id="tab-windows" aria-controls="windows"><span data-zh="Windows">Windows</span></button><button type="button" role="tab" id="tab-mac" aria-controls="mac"><span data-zh="Mac">Mac</span></button></div>
-      <article role="tabpanel" id="tv" aria-labelledby="tab-tv" data-file="hyflix-android.apk">
-        <div class="stage" aria-hidden="true"><div class="tv"><div class="glass"><img src="/download/shots/tv.webp" data-zh-src="/download/shots/tv-zh.webp" alt="" width="1800" height="1013" loading="lazy"></div></div></div>
-        <div class="get">
-          <div><h3 data-zh="HYFLIX 电视版">HYFLIX for TV</h3><p><span data-zh="Android TV、Google TV 和安卓投影仪">Android TV, Google TV and Android projectors</span><span class="size"></span></p></div>
-          <a class="button" href="https://github.com/hongyi142/HYFLIX/releases/latest/download/hyflix-android.apk"><span data-zh="下载电视版">Download the TV app</span></a>
-        </div>
-        <ol><li><span data-zh="在电视的应用商店安装 &lt;b&gt;Downloader by AFTVnews&lt;/b&gt;。">On your TV, install <b>Downloader by AFTVnews</b> from the app store.</span></li><li><span data-zh="打开它，输入 &lt;b class=&quot;addr&quot;&gt;hyflix.netlify.app/tv&lt;/b&gt;">Open it and type <b class="addr">hyflix.netlify.app/tv</b></span></li><li><span data-zh="选择“安装”。如果电视询问，请允许 Downloader 安装应用。">Choose Install. If your TV asks, allow Downloader to install apps.</span></li></ol>
-      </article>
-      <article role="tabpanel" id="phone" aria-labelledby="tab-phone" data-file="hyflix-android.apk">
-        <div class="stage" aria-hidden="true"><div class="tablet"><div class="glass"><img src="/download/shots/tablet.webp" data-zh-src="/download/shots/tablet-zh.webp" alt="" width="1475" height="923" loading="lazy"></div></div><div class="phone"><div class="glass"><img src="/download/shots/phone.webp" data-zh-src="/download/shots/phone-zh.webp" alt="" width="585" height="1266" loading="lazy"></div></div></div>
-        <div class="get">
-          <div><h3 data-zh="HYFLIX 安卓版">HYFLIX for Android</h3><p><span data-zh="Android 7 或以上的手机和平板">Phones and tablets with Android 7 or later</span><span class="size"></span></p></div>
-          <a class="button" href="https://github.com/hongyi142/HYFLIX/releases/latest/download/hyflix-android.apk"><span data-zh="下载安卓版">Download for Android</span></a>
-        </div>
-        <ol><li><span data-zh="打开下载的文件。">Open the downloaded file.</span></li><li><span data-zh="如果手机询问，请允许浏览器安装应用。">If your phone asks, allow your browser to install apps.</span></li><li><span data-zh="点“安装”，然后打开 HYFLIX。">Tap Install, then open HYFLIX.</span></li></ol>
-      </article>
-      <article role="tabpanel" id="windows" aria-labelledby="tab-windows" data-file="hyflix-windows.zip">
-        <div class="stage" aria-hidden="true"><div class="laptop"><div class="glass"><div class="bar win"><svg width="58" height="10" viewBox="0 0 58 10" fill="none" stroke="#d2d2d7"><path d="M1 5.500h8M25.500 1.500h7v7h-7zM49 1l8 8M57 1l-8 8"/></svg></div><img src="/download/shots/windows.webp" data-zh-src="/download/shots/windows-zh.webp" alt="" width="1800" height="1013" loading="lazy"></div></div></div>
-        <div class="get">
-          <div><h3 data-zh="HYFLIX Windows 版">HYFLIX for Windows</h3><p><span data-zh="Windows 10 或以上">Windows 10 or later</span><span class="size"></span></p></div>
-          <a class="button" href="https://github.com/hongyi142/HYFLIX/releases/latest/download/hyflix-windows.zip"><span data-zh="下载 Windows 版">Download for Windows</span></a>
-        </div>
-        <ol><li><span data-zh="打开下载的文件，选择“全部解压缩”。">Open the downloaded file and choose Extract all.</span></li><li><span data-zh="在新文件夹中打开 HYFLIX。">Open HYFLIX in the new folder.</span></li><li><span data-zh="如果出现蓝色警告，点“更多信息”，再点“仍要运行”。">If Windows shows a blue warning, choose More info, then Run anyway.</span></li></ol>
-      </article>
-      <article role="tabpanel" id="mac" aria-labelledby="tab-mac" data-file="hyflix-macos.dmg">
-        <div class="stage" aria-hidden="true"><div class="laptop"><div class="glass"><div class="bar"><u></u><u></u><u></u></div><img src="/download/shots/mac.webp" data-zh-src="/download/shots/mac-zh.webp" alt="" width="1800" height="1013" loading="lazy"></div></div></div>
-        <div class="get">
-          <div><h3 data-zh="HYFLIX Mac 版">HYFLIX for Mac</h3><p><span data-zh="macOS 10.15 或以上">macOS 10.15 or later</span><span class="size"></span></p></div>
-          <a class="button" href="https://github.com/hongyi142/HYFLIX/releases/latest/download/hyflix-macos.dmg"><span data-zh="下载 Mac 版">Download for Mac</span></a>
-        </div>
-        <ol><li><span data-zh="打开下载的文件。">Open the downloaded file.</span></li><li><span data-zh="把 HYFLIX 拖到“应用程序”，然后打开。">Drag HYFLIX into Applications, then open it.</span></li><li><span data-zh="如果 Mac 阻止打开，前往“系统设置”的“隐私与安全性”，点“仍要打开”。">If your Mac blocks it, go to System Settings, Privacy &amp; Security, and choose Open Anyway.</span></li></ol>
-      </article>
-    <p class="apple"><span data-zh="用 iPhone 或 iPad？无需下载。">On iPhone or iPad? No download needed.</span> <a class="more" href="/" data-zh="在浏览器中观看">Watch in your browser</a></p>
+  <p class="say w" data-zh="电影、剧集和动漫，一个应用全部搞定。电视、电脑和手机都能看。免费，为你而做。">Movies, shows and anime, together in one calm place. On your TV, your computer and your phone. Free, and built for you.</p>
+  <section class="two w">
+    <h2 class="mid" data-zh="坐下，按播放。">Sit back. Press play.</h2>
+    <div class="cards">
+      <div><div class="pic"><div class="tv"><img src="/download/shots/tv.webp" data-zh-src="/download/shots/tv-zh.webp" alt="" width="1800" height="1013" loading="lazy"></div></div><p data-zh="&lt;b&gt;从上次的地方继续。&lt;/b&gt;在手机上开始，在电视上看完。登录后，进度会跟着你走。"><b>Pick up where you left off.</b> Start on your phone and finish on your TV. Sign in, and your place follows you.</p></div>
+      <div><div class="pic"><div class="tv"><img src="/download/shots/windows.webp" data-zh-src="/download/shots/windows-zh.webp" alt="" width="1800" height="1013" loading="lazy"></div></div><p data-zh="&lt;b&gt;今晚看什么，很快就有答案。&lt;/b&gt;新片、热门和你喜欢的类型，中文和英文都有。"><b>Find tonight’s movie sooner.</b> See what’s new, what’s popular and the kinds you love, in English or Chinese.</p></div>
+    </div>
+  </section>
+  <section class="screens">
+    <div class="w">
+      <h2 class="big" data-zh="每块屏幕，&lt;br&gt;都是影院。">Now every screen<br>is a cinema.</h2>
+      <div class="line" aria-hidden="true">
+        <div class="tv"><img src="/download/shots/tv.webp" data-zh-src="/download/shots/tv-zh.webp" alt="" width="1800" height="1013" loading="lazy"></div>
+        <div class="lap"><img src="/download/shots/mac.webp" data-zh-src="/download/shots/mac-zh.webp" alt="" width="1800" height="1013" loading="lazy"></div>
+        <div class="tab"><img src="/download/shots/tablet.webp" data-zh-src="/download/shots/tablet-zh.webp" alt="" width="1475" height="923" loading="lazy"></div>
+        <div class="ph"><img src="/download/shots/phone.webp" data-zh-src="/download/shots/phone-zh.webp" alt="" width="585" height="1266" loading="lazy"></div>
+      </div>
+    </div>
+  </section>
+  <section id="get" class="w">
+    <h2 class="mid" data-zh="在你的设备上安装 HYFLIX。">Get HYFLIX on your devices.</h2>
+    <p class="sub" data-zh="选择设备，三步就能开始看。">Choose a device. You’re three steps from watching.</p>
+    <div id="devs" role="tablist"></div>
+    <div class="panel" role="tabpanel" id="panel" tabindex="-1"><h3></h3><p class="req"></p><a class="button"></a><ol><li><span></span></li><li><span></span></li><li><span></span></li></ol></div>
   </section>
 </main>
-<footer>© 2026 HYFLIX<br><span data-zh="影片信息和图片来自 TMDB。本产品使用 TMDB API，但未获得 TMDB 的认可或认证。">Titles and pictures come from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.</span></footer>
+<footer><div class="w">© 2026 HYFLIX<br><span data-zh="影片信息和图片来自 TMDB。本产品使用 TMDB API，但未获得 TMDB 的认可或认证。">Titles and pictures come from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.</span></div></footer>
 <script>
 const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
-
+const rel = 'https://github.com/hongyi142/HYFLIX/releases/latest/download/';
+// Every text is [English, Chinese].
+const devices = {
+  tv: { icon: '<rect x="6" y="6" width="52" height="31" rx="2.5"/><path d="M20 43h24"/>', name: ['TV', '电视'], title: ['HYFLIX for TV', 'HYFLIX 电视版'], req: ['Android TV, Google TV and Android projectors', 'Android TV、Google TV 和安卓投影仪'], file: 'hyflix-android.apk', get: ['Download the TV app', '下载电视版'],
+    steps: [['On your TV, install <b>Downloader by AFTVnews</b> from the app store.', '在电视的应用商店安装 <b>Downloader by AFTVnews</b>。'], ['Open it and type <b>hyflix.netlify.app/tv</b>', '打开它，输入 <b>hyflix.netlify.app/tv</b>'], ['Choose Install. If your TV asks, allow Downloader to install apps.', '选择“安装”。如果电视询问，请允许 Downloader 安装应用。']] },
+  android: { icon: '<rect x="21" y="3" width="22" height="42" rx="4"/><path d="M29 39.500h6"/>', name: ['Android', '安卓'], title: ['HYFLIX for Android', 'HYFLIX 安卓版'], req: ['Phones and tablets with Android 7 or later', 'Android 7 或以上的手机和平板'], file: 'hyflix-android.apk', get: ['Download for Android', '下载安卓版'],
+    steps: [['Open the downloaded file.', '打开下载的文件。'], ['If your phone asks, allow your browser to install apps.', '如果手机询问，请允许浏览器安装应用。'], ['Tap Install, then open HYFLIX.', '点“安装”，然后打开 HYFLIX。']] },
+  windows: { icon: '<rect x="12" y="8" width="40" height="27" rx="2"/><path d="M5 41h54"/>', name: ['Windows', 'Windows'], title: ['HYFLIX for Windows', 'HYFLIX Windows 版'], req: ['Windows 10 or later', 'Windows 10 或以上'], file: 'hyflix-windows.zip', get: ['Download for Windows', '下载 Windows 版'],
+    steps: [['Open the downloaded file and choose Extract all.', '打开下载的文件，选择“全部解压缩”。'], ['Open HYFLIX in the new folder.', '在新文件夹中打开 HYFLIX。'], ['If Windows shows a blue warning, choose More info, then Run anyway.', '如果出现蓝色警告，点“更多信息”，再点“仍要运行”。']] },
+  mac: { icon: '<path d="M11 37V12a4 4 0 0 1 4-4h34a4 4 0 0 1 4 4v25M4 38h56c0 3-1.500 4-4 4H8c-2.500 0-4-1-4-4zM27 8v2h10V8"/>', name: ['Mac', 'Mac'], title: ['HYFLIX for Mac', 'HYFLIX Mac 版'], req: ['macOS 10.15 or later', 'macOS 10.15 或以上'], file: 'hyflix-macos.dmg', get: ['Download for Mac', '下载 Mac 版'],
+    steps: [['Open the downloaded file.', '打开下载的文件。'], ['Drag HYFLIX into Applications, then open it.', '把 HYFLIX 拖到“应用程序”，然后打开。'], ['If your Mac blocks it, go to System Settings, Privacy &amp; Security, and choose Open Anyway.', '如果 Mac 阻止打开，前往“系统设置”的“隐私与安全性”，点“仍要打开”。']] },
+  apple: { icon: '<path d="M37 41H14a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4h28a4 4 0 0 1 4 4v5"/><rect x="38" y="16" width="16" height="28" rx="3.500"/><path d="M44 39.500h4"/>', name: ['iPhone and iPad', 'iPhone 和 iPad'], title: ['HYFLIX for iPhone and iPad', 'HYFLIX iPhone 和 iPad 版'], req: ['No download needed', '无需下载'], get: ['Open HYFLIX', '打开 HYFLIX'],
+    steps: [['Open <b>hyflix.netlify.app</b> in Safari.', '在 Safari 中打开 <b>hyflix.netlify.app</b>'], ['Tap Share, then Add to Home Screen.', '点“共享”，再点“添加到主屏幕”。'], ['Open HYFLIX from your Home Screen.', '从主屏幕打开 HYFLIX。']] },
+};
 // An iPad calls itself a Mac, but only the iPad has a touch screen. TVs also say Android.
 const ua = navigator.userAgent, touch = navigator.maxTouchPoints > 1;
-const apple = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touch);
-const device = apple ? null : /Android/.test(ua) ? (/\bTV\b|GoogleTV|BRAVIA|\bAFT/.test(ua) ? 'tv' : 'phone') : /Windows NT/.test(ua) ? 'windows' : /Macintosh/.test(ua) ? 'mac' : null;
-const mine = device && document.getElementById(device);
-const main = $('#main'), note = $('#note'), tabs = $$('#tabs button'), panels = $$('article');
-if (mine) main.href = $('.button', mine).href;
-if (apple) main.href = '/';
-
-let zh = /^zh/i.test(navigator.language), version = '', sizes = {}, started = false, open = '';
+const mine = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touch) ? 'apple' : /Android/.test(ua) ? (/\bTV\b|GoogleTV|BRAVIA|\bAFT/.test(ua) ? 'tv' : 'android') : /Windows NT/.test(ua) ? 'windows' : /Macintosh/.test(ua) ? 'mac' : null;
+let zh = /^zh/i.test(navigator.language), open = mine || 'tv', version = '', sizes = {}, started = false;
 try { zh = localStorage.lang ? localStorage.lang === 'zh' : zh; } catch {}
+const t = x => x[+zh], link = d => d.file ? rel + d.file : 'https://hyflix.netlify.app/', ids = Object.keys(devices);
 $$('[data-zh]').forEach(el => el.dataset.en = el.innerHTML);
-$$('[data-zh-label]').forEach(el => el.dataset.enLabel = el.ariaLabel);
-
-function place() {
-  const on = $('#tabs [aria-selected=true]'), thumb = $('#thumb');
-  thumb.style.width = on.offsetWidth + 'px';
-  thumb.style.transform = `translateX(${on.offsetLeft}px)`;
-}
-function pick(id) {
-  if (id === open) return;
-  const first = !open;
-  open = id;
-  for (const t of tabs) {
-    const on = t.id === 'tab-' + id;
-    t.setAttribute('aria-selected', on);
-    t.tabIndex = on ? 0 : -1;
-  }
-  for (const p of panels) {
-    p.hidden = p.id !== id;
-    p.classList.toggle('in', p.id === id && !first);
-  }
-  place();
-}
-tabs.forEach((t, i) => {
-  t.addEventListener('click', () => pick(t.id.slice(4)));
-  t.addEventListener('keydown', e => {
-    const to = { ArrowRight: i + 1, ArrowLeft: i - 1 + tabs.length, Home: 0, End: tabs.length - 1 }[e.key];
-    if (to === undefined) return;
-    e.preventDefault();
-    const next = tabs[to % tabs.length];
-    pick(next.id.slice(4));
-    next.focus();
-  });
-});
+$$('[data-zh-src]').forEach(el => el.dataset.enSrc = el.getAttribute('src'));
+$('#devs').innerHTML = ids.map(id => `<button class="dev" type="button" role="tab" id="t-${id}" aria-controls="panel"><svg viewBox="0 0 64 48" aria-hidden="true">${devices[id].icon}</svg><span></span></button>`).join('');
 
 function show() {
   document.documentElement.lang = zh ? 'zh-Hans' : 'en';
   document.title = zh ? '下载 HYFLIX' : 'Download HYFLIX';
   $$('[data-zh]').forEach(el => el.innerHTML = zh ? el.dataset.zh : el.dataset.en);
-  $$('[data-zh-label]').forEach(el => el.setAttribute('aria-label', zh ? el.dataset.zhLabel : el.dataset.enLabel));
-  $$('[data-zh-src]').forEach(el => { el.dataset.enSrc ??= el.getAttribute('src'); el.src = zh ? el.dataset.zhSrc : el.dataset.enSrc; });
-  const lang = $('#lang');
-  lang.textContent = zh ? 'English' : '中文';
-  lang.lang = zh ? 'en' : 'zh';
-  lang.setAttribute('aria-label', zh ? 'English, 切换到英文' : '中文, switch to Chinese');
-  panels.forEach(p => $('.size', p).textContent = sizes[p.dataset.file] ? (zh ? '，' : ', ') + sizes[p.dataset.file] : '');
-  $('span', main).textContent = apple ? (zh ? '在浏览器中观看' : 'Watch in your browser') : mine ? $('.button span', mine).textContent : zh ? '下载 HYFLIX' : 'Download HYFLIX';
-  note.textContent = started ? (zh ? '正在下载。请按下面的步骤操作。' : 'Downloading. Follow the steps below.')
-    : apple ? (zh ? 'iPhone 和 iPad 无需下载。' : 'No download needed on iPhone and iPad.')
-    : [version && (zh ? '版本 ' : 'Version ') + version, mine && sizes[mine.dataset.file]].filter(Boolean).join(zh ? '，' : ', ');
-  place();
+  $$('[data-zh-src]').forEach(el => { const s = zh ? el.dataset.zhSrc : el.dataset.enSrc; if (el.getAttribute('src') !== s) el.src = s; });
+  $('#lang').textContent = zh ? 'English' : '中文';
+  $('#lang').lang = zh ? 'en' : 'zh';
+  paint(document.documentElement.classList.contains('dark'));
+  for (const id of ids) { const b = $('#t-' + id); $('span', b).textContent = t(devices[id].name); b.setAttribute('aria-selected', id === open); b.tabIndex = id === open ? 0 : -1; }
+  const d = devices[open], p = $('#panel');
+  p.setAttribute('aria-labelledby', 't-' + open);
+  $('h3', p).textContent = t(d.title);
+  $('.req', p).textContent = t(d.req) + (sizes[d.file] ? (zh ? '，' : ', ') + sizes[d.file] : '');
+  $('.button', p).textContent = t(d.get); $('.button', p).href = link(d);
+  $$('li span', p).forEach((el, i) => el.innerHTML = t(d.steps[i]));
+  const m = devices[mine];
+  $$('.go').forEach(el => { el.textContent = el.classList.contains('main') && m ? t(m.get) : el.classList.contains('main') ? t(['Download HYFLIX', '下载 HYFLIX']) : mine === 'apple' ? t(['Open', '打开']) : t(['Download', '下载']); el.href = m ? link(m) : '#get'; });
+  $('.note').textContent = started ? t(['Downloading. Follow the steps below.', '正在下载。请按下面的步骤操作。']) : m && !m.file ? t(m.req) : [version && t(['Version ', '版本 ']) + version, m && sizes[m.file]].filter(Boolean).join(zh ? '，' : ', ');
 }
-
-// The link itself starts the download; this only brings the steps into view.
-if (mine) main.addEventListener('click', () => {
-  started = true;
-  pick(device);
-  show();
-  $('ol', mine).scrollIntoView({ block: 'center' });
+function pick(id) {
+  if (id === open) return;
+  open = id; show();
+  const p = $('#panel'); p.classList.remove('in'); void p.offsetWidth; p.classList.add('in');
+}
+$$('.dev').forEach((b, i) => {
+  b.onclick = () => pick(ids[i]);
+  b.onkeydown = e => {
+    const to = { ArrowRight: i + 1, ArrowLeft: i - 1 + ids.length, Home: 0, End: ids.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault(); pick(ids[to % ids.length]); $('#t-' + open).focus();
+  };
 });
-$('#lang').addEventListener('click', () => {
-  zh = !zh;
-  try { localStorage.lang = zh ? 'zh' : 'en'; } catch {}
-  show();
-});
-addEventListener('resize', place);
-document.fonts?.ready.then(place);
-
-$('#tabs').hidden = false;
-pick(device || 'tv');
+if (mine && devices[mine].file) $$('.go').forEach(el => el.addEventListener('click', () => { started = true; open = mine; show(); $('#get').scrollIntoView(); }));
+$('#lang').onclick = () => { zh = !zh; try { localStorage.lang = zh ? 'zh' : 'en'; } catch {} show(); };
+function paint(dark) {
+  document.documentElement.classList.toggle('dark', dark);
+  $('meta[name=theme-color]').content = dark ? '#101012' : '#fbfbfd';
+  $('#look').setAttribute('aria-label', dark ? t(['Use light mode', '切换到浅色模式']) : t(['Use dark mode', '切换到深色模式']));
+}
+const isDark = () => document.documentElement.classList.contains('dark');
+$('#look').onclick = () => { const dark = !isDark(); try { localStorage.look = dark ? 'dark' : 'light'; } catch {} paint(dark); };
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => { try { if (localStorage.look) return; } catch {} paint(e.matches); });
 show();
-// Only the version and sizes come from here. The links always fetch the latest release, so they work without it.
 fetch('https://api.github.com/repos/hongyi142/HYFLIX/releases/latest').then(r => r.ok ? r.json() : Promise.reject(r.status)).then(d => {
   version = d.tag_name.replace(/^v/, '');
   for (const a of d.assets) sizes[a.name] = Math.round(a.size / 1e6) + '\u00a0MB';
