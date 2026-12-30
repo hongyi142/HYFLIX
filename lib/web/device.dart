@@ -16,6 +16,10 @@ void captions(String text) {}
 /// Only browsers leave full screen by themselves.
 void Function() onLeftFull(void Function() f) => () {};
 
+/// Only in browsers, see browser.dart.
+void Function() onStreamLost(void Function() f) => () {};
+void onRedraw(void Function() f) {}
+
 Future<String> _path(String name) async => '${(await getApplicationSupportDirectory()).path}/$name';
 
 /// Small texts kept on this device.

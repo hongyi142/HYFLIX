@@ -10,6 +10,7 @@ import '../fetch.dart' show wrongWith;
 import 'choose.dart';
 import 'home.dart';
 import 'party.dart';
+import 'trailer.dart';
 
 class TitlePage extends StatefulWidget {
   const TitlePage(this.k, {super.key});
@@ -176,6 +177,7 @@ class _TitlePageState extends State<TitlePage> {
                       spacing: 12,
                       children: [
                         if (out) Btn(_play, icon: 'play', look: Look.white, px: 29, onTap: () => playTitle(context, widget.k)),
+                        if (t.trailer.isNotEmpty) TrailerButton(t),
                         listRound(widget.k),
                         if (out && !kIsWeb) Round(_have ? 'tick' : 'down', _have ? 'In Downloads' : 'Download', download),
                         if (out) Round('people', 'Watch together', () => hostParty(context, widget.k)),
@@ -224,20 +226,33 @@ class _TitlePageState extends State<TitlePage> {
     );
   }
 
-  /// Who made it and where, on one quiet line. The line is kept free until it's known, so nothing jumps.
-  Widget _made() => ConstrainedBox(
-    constraints: const BoxConstraints(minHeight: 22),
-    child: Wrap(
-      spacing: 24,
-      runSpacing: 6,
-      children: [
-        for (final (a, b) in [(t.isMovie ? 'Director' : 'Created by', t.by.join(tx(', ', '、'))), ('Language', t.langs.map(tr).join(tx(', ', '、'))), ('Country', t.places.map(tr).join(tx(', ', '、')))])
-          if (b.isNotEmpty)
-            Text.rich(
-              TextSpan(children: [TextSpan(text: '${tr(a)}  ', style: ts(15, c: const Color(0xffc9cad1), h: 1.4)), TextSpan(text: b, style: ts(15, w: 600, c: const Color(0xffececf0), h: 1.4))]),
-            ),
-      ],
-    ),
+  /// Who made it and where, then who is in it. The lines are kept free until they're known, so nothing jumps.
+  Widget _made() {
+    final and = tx(', ', '、'), stars = t.cast.take(3).map((c) => c.$1).join(and);
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: t.full ? 22 : 50),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 6,
+        children: [
+          Wrap(
+            spacing: 24,
+            runSpacing: 6,
+            children: [
+              for (final (a, b) in [(t.isMovie ? 'Director' : 'Created by', t.by.join(and)), ('Language', t.langs.map(tr).join(and)), ('Country', t.places.map(tr).join(and))])
+                if (b.isNotEmpty) _fact(a, b),
+            ],
+          ),
+          if (stars.isNotEmpty) _fact('Starring', t.cast.length > 3 ? tx('$stars and more', '$stars 等') : stars),
+        ],
+      ),
+    );
+  }
+
+  Widget _fact(String a, String b) => Text.rich(
+    TextSpan(children: [TextSpan(text: '${tr(a)}  ', style: ts(15, c: const Color(0xffc9cad1), h: 1.4)), TextSpan(text: b, style: ts(15, w: 600, c: const Color(0xffececf0), h: 1.4))]),
+    maxLines: 2,
+    overflow: TextOverflow.ellipsis,
   );
 
   Widget _initials(String n, double s) => T(n.split(' ').where((x) => x.isNotEmpty).take(2).map((x) => x.characters.first).join(), z: s * .3, w: 600);
@@ -339,8 +354,15 @@ class _TitlePageState extends State<TitlePage> {
                   spacing: 10,
                   children: [
                     Expanded(child: Btn('My List', icon: app.saved(widget.k) ? 'check' : 'plus', fs: 14, px: 8, on: app.saved(widget.k), onTap: () => app.toggleSaved(widget.k))),
-                    if (out && !kIsWeb) Expanded(child: Btn('Download', icon: _have ? 'tick' : 'down', fs: 14, px: 8, onTap: download)),
-                    if (out) Expanded(child: Btn('Party', icon: 'people', fs: 14, px: 8, label: 'Watch together', onTap: () => hostParty(context, widget.k))),
+                    if (t.trailer.isNotEmpty) ...[
+                      Expanded(child: TrailerButton(t, small: true)),
+                      // Four don't fit with words.
+                      if (out && !kIsWeb) Round(_have ? 'tick' : 'down', _have ? 'In Downloads' : 'Download', download, look: Look.grey),
+                      if (out) Round('people', 'Watch together', () => hostParty(context, widget.k), look: Look.grey),
+                    ] else ...[
+                      if (out && !kIsWeb) Expanded(child: Btn('Download', icon: _have ? 'tick' : 'down', fs: 14, px: 8, onTap: download)),
+                      if (out) Expanded(child: Btn('Party', icon: 'people', fs: 14, px: 8, label: 'Watch together', onTap: () => hostParty(context, widget.k))),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 16),

@@ -66,6 +66,18 @@ void Function() onLeftFull(void Function() f) {
   };
 }
 
+/// Calls [f] when a stream has stopped and trying again didn't help, see index.html. Returns how to stop.
+void Function() onStreamLost(void Function() f) => _on('hyflix-stream-lost', f);
+
+/// Calls [f] when the browser took the app's picture away and it must be drawn again, see tool/heal.mjs.
+void onRedraw(void Function() f) => _on('hyflix-redraw', f);
+
+void Function() _on(String name, void Function() f) {
+  final on = ((Event _) => f()).toJS;
+  window.addEventListener(name, on);
+  return () => window.removeEventListener(name, on);
+}
+
 class Note {
   Note._(this._name);
   final String _name;

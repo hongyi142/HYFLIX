@@ -3,12 +3,12 @@
 // Add &lang=zh for Chinese titles and descriptions.
 import "@supabase/functions-js/edge-runtime.d.ts";
 import { withSupabase } from "@supabase/server";
-import { type Any, facts, type Filter, good, item, type Lang, mix, queries, REGIONS, soon, today } from "./shape.ts";
+import { type Any, facts, type Filter, good, item, type Lang, mix, queries, REGIONS, soon, today, trailer } from "./shape.ts";
 
 const KEY = Deno.env.get("TMDB_API_KEY")!;
 const HOUR = 3600e3;
 /** Raise when answers change, so saved copies of the old ones are not used. */
-const SHAPE = 6;
+const SHAPE = 7;
 
 class Oops extends Error {
   constructor(readonly status: number, message: string) {
@@ -161,7 +161,7 @@ function called(type: "language" | "region", code: string, lang: Lang) {
 
 async function title(k: string, lang: Lang) {
   const movie = k[0] === "m", path = `/${movie ? "movie" : "tv"}/${k.slice(1)}`;
-  const d = await tmdb(path, lang, { append_to_response: `${movie ? "credits" : "aggregate_credits"},recommendations,translations` });
+  const d = await tmdb(path, lang, { append_to_response: `${movie ? "credits" : "aggregate_credits"},recommendations,translations,videos`, include_video_language: "zh,en,ko,ja,null" });
   // Chinese descriptions are often missing; English beats nothing.
   if (!d.overview) d.overview = d.translations?.translations?.find((x: Any) => x.iso_639_1 === "en")?.data?.overview ?? "";
   const numbers: number[] = movie ? [] : d.seasons.filter((s: Any) => s.season_number > 0 && s.episode_count > 0).map((s: Any) => s.season_number);
@@ -187,6 +187,7 @@ async function title(k: string, lang: Lang) {
     eps,
     soon: soon(numbers.flatMap((s) => seasons[`season/${s}`]?.episodes ?? [])),
     cast,
+    trailer: trailer(d.videos?.results ?? [], lang),
     by: movie ? d.credits.crew.filter((c: Any) => c.job === "Director").map((c: Any) => c.name).slice(0, 2) : d.created_by.map((c: Any) => c.name).slice(0, 2),
     langs: d.spoken_languages.map((l: Any) => (lang === "zh-CN" && called("language", l.iso_639_1, lang)) || l.name || l.english_name).slice(0, 3),
     places: (d.origin_country ?? d.production_countries?.map((c: Any) => c.iso_3166_1) ?? []).slice(0, 2).map((c: string) => Object.keys(REGIONS).find((n) => REGIONS[n] === c) ?? (called("region", c, lang) || c)),
