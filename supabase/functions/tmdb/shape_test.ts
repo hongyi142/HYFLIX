@@ -1,5 +1,5 @@
 import { test } from "node:test";
-import { good, item, mix, queries, soon, today } from "./shape.ts";
+import { good, item, mix, queries, soon, today, trailer } from "./shape.ts";
 
 const same = (a: unknown, b: unknown) => {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${JSON.stringify(a)} is not ${JSON.stringify(b)}`);
@@ -30,4 +30,10 @@ test("lists", () => {
 test("lists what airs from yesterday on, soonest first", () => {
   const ep = (n: number, days: number | null) => ({ season_number: 1, episode_number: n, air_date: days === null ? null : today(days) });
   same(soon([ep(1, -9), ep(4, 7), ep(2, -1), ep(3, 0), ep(5, null)]).map((e) => e!.n), [2, 3, 4]);
+});
+
+test("trailers", () => {
+  const v = (key: string, type: string, iso_639_1: string, official = true, site = "YouTube") => ({ key: key.repeat(11), type, iso_639_1, official, site });
+  const all = [v("a", "Teaser", "zh"), v("b", "Trailer", "en", false), v("c", "Trailer", "en"), v("d", "Trailer", "zh"), v("e", "Clip", "en"), v("f", "Trailer", "en", true, "Vimeo")];
+  same([trailer(all, "en-US")[0], trailer(all, "zh-CN")[0], trailer(all.slice(0, 1), "en-US")[0], trailer([v("e", "Clip", "en")], "en-US")], ["c", "d", "a", ""]);
 });

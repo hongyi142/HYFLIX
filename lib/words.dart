@@ -25,7 +25,7 @@ const words = {
 
   // Titles
   'Play': '播放', 'Resume': '继续播放', 'Pause': '暂停', 'Details': '详情', 'My List': '我的片单', 'Add to My List': '加入我的片单', 'Remove from My List': '从我的片单移除', 'Watch together': '一起看', 'Party': '一起看',
-  'Download': '下载', 'Downloads': '下载', 'In Downloads': '已在下载中', 'Episodes': '剧集列表', 'Cast': '演员', 'More Like This': '更多类似内容', 'Director': '导演', 'Created by': '主创', 'Country': '国家/地区', 'Watched': '已看完',
+  'Download': '下载', 'Downloads': '下载', 'In Downloads': '已在下载中', 'Episodes': '剧集列表', 'Cast': '演员', 'More Like This': '更多类似内容', 'Director': '导演', 'Starring': '主演', 'Created by': '主创', 'Country': '国家/地区', 'Watched': '已看完',
   'Movie': '电影', 'Show': '剧集', 'Donghua': '国漫', 'Variety': '综艺', 'No episodes are out yet.': '暂无已播出的剧集。', 
   'Continue Watching': '继续观看', 'New Movies': '新片上线', 'New Episodes': '最新更新', 'Top 10 This Week': '本周十大热门', 'Top Trending Series': '热门剧集', 'Top Trending Chinese Series': '热门国产剧', 'Top Trending Korean Series': '热门韩剧', 'Top Trending Chinese Animation': '热门国漫', 'Top Trending Hong Kong Series': '热门港剧', 'Popular Right Now': '正在热播', 'New and trending': '最新热门',
   'New This Week': '本周更新', 'No new episodes on this day.': '这一天没有更新。', 'New movie': '新片', 'Popular this week': '本周热门',
@@ -79,6 +79,7 @@ const words = {
 
   // Player
   'Intro ends here': '片头到此结束', 'Saved for this show': '已为本剧保存', 'Adjust': '调整', 'Adjust intro': '调整片头', 'Used for every episode': '用于每一集', 'Intro starts': '片头开始', 'Intro ends': '片头结束',
+  'Trailer': '预告片', 'Close trailer': '关闭预告片', 'This trailer can’t play here': '这个预告片无法在这里播放', 'Open YouTube': '打开 YouTube',
   'Skip intro': '跳过片头', 'Back 10 seconds': '后退 10 秒', 'Forward 10 seconds': '前进 10 秒', 'Position': '播放进度', 'Mute': '静音', 'Unmute': '取消静音', 'Volume': '音量', 'Full screen': '全屏', 'Leave full screen': '退出全屏',
   'Subtitles': '字幕', 'Quality': '画质', 'Speed': '速度', 'Audio': '音频', 'Subtitle size': '字幕大小', 'Timing': '时间调整', 'Show subtitles earlier': '字幕提前', 'Show subtitles later': '字幕延后', 'In sync': '已同步',
   'Can’t switch the audio right now': '暂时无法切换音频',

@@ -50,6 +50,9 @@ class Title {
   /// Episodes, cast and similar titles only come with the title's own page.
   bool get full => j['eps'] != null;
   List<(String name, String role, String photo)> get cast => [for (final c in j['cast'] ?? const []) (c['name'], c['role'], c['photo'])];
+
+  /// On YouTube. Empty when there is none.
+  String get trailer => j['trailer'] ?? '';
   List<String> get by => [...?j['by'] as List?];
   List<String> get langs => [...?j['langs'] as List?];
   List<String> get places => [...?j['places'] as List?];

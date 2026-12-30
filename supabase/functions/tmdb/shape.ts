@@ -132,3 +132,10 @@ export function mix<T extends { k: string }>(...lists: T[][]): T[] {
   }
   return out;
 }
+
+/** The YouTube key of the trailer to show, or "". A full trailer beats a teaser, then the viewer's language, then English. */
+export function trailer(all: Any[], lang: string): string {
+  const own = lang.slice(0, 2);
+  const score = (v: Any) => (v.type === "Trailer" ? 100 : 0) + (v.iso_639_1 === own ? 20 : v.iso_639_1 === "en" ? 10 : 0) + (v.official ? 5 : 0);
+  return all.filter((v) => v.site === "YouTube" && /^[\w-]{11}$/.test(v.key) && (v.type === "Trailer" || v.type === "Teaser")).sort((a, b) => score(b) - score(a))[0]?.key ?? "";
+}

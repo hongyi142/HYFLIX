@@ -59,6 +59,8 @@ const _paths = <String, String>{
       '<path d="M12 3.800l8.500 4.400-8.500 4.400-8.500-4.400zM3.500 12.200l8.500 4.400 8.500-4.400M3.500 16.200l8.500 4.400 8.500-4.400"/>',
   'full':
       '<path d="M4 9V4.500h4.500M20 9V4.500h-4.500M4 15v4.500h4.500M20 15v4.500h-4.500"/>',
+  'trailer':
+      '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.500 9.200v5.600l4.500-2.800z" fill="currentColor"/>',
   'skip':
       '<path d="M6 5v14l10-7z" fill="currentColor"/><path d="M18.500 5v14"/>',
   'out':
