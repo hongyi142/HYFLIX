@@ -7,7 +7,8 @@ import 'package:media_kit/media_kit.dart';
 import 'package:web/web.dart';
 
 /// iPhones only let a video itself fill the screen, not a page. It then has the phone's own buttons.
-bool get canFill => document.fullscreenEnabled || HTMLVideoElement().has('webkitEnterFullscreen');
+bool get canFill => document.fullscreenEnabled || fillsVideoOnly;
+bool get fillsVideoOnly => !document.fullscreenEnabled && HTMLVideoElement().has('webkitEnterFullscreen');
 
 void Function()? _left;
 HTMLVideoElement? _filled;

@@ -16,6 +16,7 @@ import '../source.dart';
 import '../state.dart';
 import '../torrent.dart';
 import '../ui.dart';
+import '../web/device.dart' if (dart.library.js_interop) '../web/browser.dart' show fillsVideoOnly;
 import 'library.dart' show gb, usedMb;
 
 /// Browsers can't save downloads; everything else is there, torrents through TorBox.
@@ -496,7 +497,7 @@ class _SettingsState extends State<Settings> {
       const SizedBox(height: 20),
       Load(const {'page': 'bangumi'}, wait: spare, fail: (_) => spare, (context, d) => titlesIn(d['items']).isEmpty ? spare : card(titlesIn(d['items']))),
       const SizedBox(height: 16),
-      _addon(f, 'Danmu', 'Shows viewers’ comments flying over the video. Best for Chinese shows, and not every video has them.', _home('Top Trending Series'), app.danmu, (v) => app.danmu = v, flying: true),
+      _addon(f, 'Danmu', '${tr('Shows viewers’ comments flying over the video. Best for Chinese shows, and not every video has them.')}${fillsVideoOnly ? tx(' Hidden in full screen on iPhone.', 'iPhone 全屏时不显示。') : ''}', _home('Top Trending Series'), app.danmu, (v) => app.danmu = v, flying: true),
     ];
   }
 

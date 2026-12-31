@@ -83,7 +83,7 @@ class _DanmuState extends State<Danmu> with SingleTickerProviderStateMixin {
   }
 
   /// A browser fetches Chinese letters when they are first needed, and draws boxes until then.
-  void _letters() => _paint?.drop();
+  void _letters() => setState(() => _for = null);
 
   void _follow() {
     final e = widget.engine, go = e.playing && !e.buffering && !e.ended;
