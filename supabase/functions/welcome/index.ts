@@ -9,9 +9,16 @@ const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY")
 // Port 465 was checked from a server function: it reaches Brevo.
 const mail = nodemailer.createTransport({ host: "smtp-relay.brevo.com", port: 465, secure: true, connectionTimeout: 10000, auth: { user: env("BREVO_LOGIN"), pass: env("BREVO_SMTP_KEY") } });
 
-const say = (status: number, sent: boolean) => Response.json({ sent }, { status });
+// Browsers ask first whether the website may call this.
+const cors = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-headers": "authorization, x-client-info, apikey, content-type",
+  "access-control-allow-methods": "POST, OPTIONS",
+};
+const say = (status: number, sent: boolean) => Response.json({ sent }, { status, headers: cors });
 
 Deno.serve(async (r) => {
+  if (r.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   const { data: { user } } = await admin.auth.getUser(r.headers.get("Authorization")?.replace("Bearer ", "") ?? "");
   if (!user?.email || !user.email_confirmed_at) return say(401, false);
   if (user.app_metadata.welcomed) return say(200, false);
