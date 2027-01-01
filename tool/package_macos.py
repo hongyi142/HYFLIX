@@ -38,7 +38,6 @@ def build(app: Path, output: Path) -> None:
                 "filesystem": "HFS+",
                 "files": [(str(app), APP_NAME)],
                 "symlinks": {"Applications": "/Applications"},
-                "hide_extensions": [APP_NAME],
                 "background": str(background),
                 "window_rect": ((120, 95), (WINDOW_WIDTH, WINDOW_HEIGHT)),
                 "icon_locations": ICON_LOCATIONS,
