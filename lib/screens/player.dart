@@ -499,7 +499,7 @@ class _PlayerState extends State<Player> {
 
   /// Faint behind the title and buttons, or neither can be read.
   List<Widget> _flying(double z, {bool faint = false}) => [
-    if (app.flying && !_danmuHid && !adjust && !trim && _danmuFor == (widget.k, ep) && (_danmu?.isNotEmpty ?? false)) 
+    if (app.danmu && !_danmuHid && !adjust && !trim && _danmuFor == (widget.k, ep) && (_danmu?.isNotEmpty ?? false)) 
       Positioned.fill(
         child: AnimatedOpacity(
           opacity: faint ? .25 : 1,
@@ -636,7 +636,7 @@ class _PlayerState extends State<Player> {
     on('volume', mute ? 0.0 : vol, () => e.volume(mute ? 0 : vol));
     on('delay', offset, () => e.delaySubs(offset));
     if (e.pictures.isEmpty) return;
-    if (app.flying && _danmuFor != (widget.k, ep)) _comments().ignore();
+    if (app.danmu && _danmuFor != (widget.k, ep)) _comments().ignore();
     // The menu lists only what is there, so it looks for both.
     for (final (lang, wants) in const [('en', ['English', 'Both']), ('zh', ['简体中文', 'Both'])]) {
       if ((menu == _Menu.subs || _handIn == null && wants.contains(app.sub)) && _subIn(lang) == null && !_net.containsKey(lang)) _online(lang).ignore();
@@ -2060,7 +2060,7 @@ class _PlayerState extends State<Player> {
         })
       else if (all.isEmpty)
         _quiet('No subtitles for this video'),
-      if (app.flying) _danmuRow(),
+      if (app.danmu) _danmuRow(),
       Tap(
         r: 14,
         label: 'Style and timing',
@@ -2103,7 +2103,7 @@ class _PlayerState extends State<Player> {
       ],
     ),
     if (box.on) Padding(padding: const EdgeInsets.only(top: 10), child: SizedBox(width: double.infinity, child: Btn('Move or resize the box', h: 44, onTap: startAdjust))),
-    if (app.flying) ...[
+    if (app.danmu) ...[
       _head2('Danmu size', 20),
       _seg(danmuSizes.keys.toList(), app.danmuSize, (v) => app.danmuSize = v),
       _head2('Danmu opacity', 16),

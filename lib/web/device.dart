@@ -7,7 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:window_manager/window_manager.dart';
 
 /// Whether anything can leave full screen without the app being told.
-const canFill = true;
+const canFill = true, fillsVideoOnly = false;
 Future<void> fillScreen(bool on) => windowManager.setFullScreen(on);
 
 /// Only iPhone browsers need them, see browser.dart.

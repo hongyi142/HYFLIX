@@ -181,6 +181,12 @@ class Downloads extends ChangeNotifier {
   Future<void> _run(Download d, Stop stop) async {
     if (stop.on) return;
     try {
+      // Removed a moment ago and asked for again: the old piece may be of another video.
+      if (_home != null && _bin.contains(_dir(d))) {
+        final old = dirOf(d);
+        if (await old.exists()) await old.delete(recursive: true);
+        _bin.remove(_dir(d));
+      }
       final path = await fetch(d, Directory(_dir(d)), () => stop.on ? null : notifyListeners(), stop);
       if (stop.on) return;
       d.st = Dl.checking;
@@ -277,10 +283,8 @@ class Downloads extends ChangeNotifier {
     // Not while something is still letting go of its files.
     await _last;
     for (final path in [..._bin]) {
-      if (items.any((x) => _dir(x) == path)) {
-        _bin.remove(path);
-        continue;
-      }
+      // Asked for again: [_run] clears it before it starts.
+      if (items.any((x) => _dir(x) == path)) continue;
       try {
         final d = Directory(path);
         if (await d.exists()) await d.delete(recursive: true);
@@ -491,8 +495,6 @@ class AppState extends ChangeNotifier {
   bool bangumi = false, danmu = false;
   String danmuSize = 'Medium', danmuOpacity = '75%';
 
-  /// Only in the app for now. The switch comes along with the account, so a browser has to look away.
-  bool get flying => danmu && !kIsWeb;
 
   /// Kept with the account, see [Account.saveTorbox].
   String torboxKey = '';
@@ -656,7 +658,11 @@ class AppState extends ChangeNotifier {
   final _listed = <String, int>{};
   late final _fresh = _settings();
 
+  /// Settings from a newer version. Sent back as they came, or this device would erase them for the others.
+  Json _newer = {};
+
   Json _settings() => {
+    ..._newer,
     'quality': quality, 'audio': audio, 'sub': sub, 'subSize': subSize, 'subColour': subColour, 'dlQuality': dlQuality, 'torrents': torrents, 'speed': speed, //
     'sourceOrder': sourceOrder, 'vodFirst': vodFirst, 'vodOff': [...vodOff], //
     'autoNext': autoNext, 'skipIntros': skipIntros, 'subShade': subShade, 'cover': cover, 'advancedFilters': advancedFilters, 'wifiOnly': wifiOnly, 'cleanUp': cleanUp, 'bangumi': bangumi, 'danmu': danmu, 'danmuSize': danmuSize, 'danmuOpacity': danmuOpacity, 'recent': [...recent],
@@ -731,6 +737,7 @@ class AppState extends ChangeNotifier {
     });
     final s = x['set'];
     if (s == null) return;
+    _newer = {...s}..removeWhere((k, _) => _fresh.containsKey(k));
     T get<T>(String k, T now) => s[k] is T ? s[k] as T : now;
     quality = get('quality', quality);
     audio = get('audio', audio);

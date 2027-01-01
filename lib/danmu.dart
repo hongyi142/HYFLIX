@@ -68,6 +68,7 @@ class _DanmuState extends State<Danmu> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    PaintingBinding.instance.systemFonts.addListener(_letters);
     widget.engine.addListener(_follow);
     _follow();
   }
@@ -80,6 +81,9 @@ class _DanmuState extends State<Danmu> with SingleTickerProviderStateMixin {
     widget.engine.addListener(_follow);
     _follow();
   }
+
+  /// A browser fetches Chinese letters when they are first needed, and draws boxes until then.
+  void _letters() => setState(() => _for = null);
 
   void _follow() {
     final e = widget.engine, go = e.playing && !e.buffering && !e.ended;
@@ -98,6 +102,7 @@ class _DanmuState extends State<Danmu> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
+    PaintingBinding.instance.systemFonts.removeListener(_letters);
     widget.engine.removeListener(_follow);
     _ticker.dispose();
     _paint?.drop();
