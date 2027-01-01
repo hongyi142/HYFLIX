@@ -11,7 +11,7 @@ from pathlib import Path
 WINDOW_WIDTH = 768
 WINDOW_HEIGHT = 512
 APP_NAME = "HYFLIX.app"
-ICON_LOCATIONS = {APP_NAME: (184, 234), "Applications": (584, 234)}
+ICON_LOCATIONS = {APP_NAME: (190, 248), "Applications": (578, 248)}
 WALLPAPER = Path(__file__).resolve().parents[1] / "macos/installer/background@2x.png"
 
 
