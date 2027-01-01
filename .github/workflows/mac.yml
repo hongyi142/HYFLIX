@@ -64,13 +64,27 @@ jobs:
           sleep 20
           screencapture -x screen.png || true
           kill $pid # fails if the app has already closed
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
       - name: Package
         run: |
-          mkdir dmg
-          ditto build/macos/Build/Products/Release/hyflix.app dmg/HYFLIX.app
-          ln -s /Applications dmg/Applications
-          for i in 1 2 3; do hdiutil create -volname HYFLIX -srcfolder dmg -ov -format UDZO hyflix-macos.dmg && break; sleep 5; done
-          hdiutil verify hyflix-macos.dmg
+          python -m pip install dmgbuild==2.0.0
+          python tool/package_macos.py build/macos/Build/Products/Release/hyflix.app hyflix-macos.dmg
+      - name: Preview the mounted installer
+        continue-on-error: true
+        run: |
+          mount="$(mktemp -d)"
+          hdiutil attach hyflix-macos.dmg -readonly -mountpoint "$mount"
+          trap 'hdiutil detach "$mount"' EXIT
+          open "$mount"
+          sleep 3
+          screencapture -x installer.png
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-preview
+          path: installer.png
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v7
         with:
           name: hyflix-macos
