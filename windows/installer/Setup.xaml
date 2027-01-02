@@ -1,0 +1,32 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ Title="HYFLIX Setup" Width="784" Height="550" ResizeMode="NoResize"
+ WindowStartupLocation="CenterScreen" Background="#100E10" Foreground="White"
+ FontFamily="Segoe UI" FontSize="15" UseLayoutRounding="True">
+ <Grid>
+  <Image Name="Backdrop" Stretch="UniformToFill"/>
+  <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="350">
+   <Image Name="Logo" Width="156" Height="156"/>
+   <TextBlock Name="Heading" Text="Install HYFLIX" FontSize="36" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,2,0,24"/>
+   <CheckBox Name="Shortcut" IsChecked="True" Foreground="White" HorizontalAlignment="Center"
+     VerticalContentAlignment="Center" Content="Create a desktop shortcut" Padding="6,0,0,0"/>
+   <Button Name="Action" Content="Install" Background="#E51029" Foreground="White" Height="55" Width="286"
+     Margin="0,22,0,16" FontSize="20" FontWeight="SemiBold" IsDefault="True">
+    <Button.Template>
+     <ControlTemplate TargetType="Button">
+      <Border Background="{TemplateBinding Background}" CornerRadius="12">
+       <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#FF223B"/></Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="#BD0D21"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Button.Template>
+   </Button>
+   <ProgressBar Name="Progress" Visibility="Collapsed" IsIndeterminate="True" Height="7" Margin="30,12,30,30" Foreground="#EF172B" Background="#443137" BorderThickness="0"/>
+   <TextBlock Name="Location" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis">
+    <Hyperlink Name="Choose" Foreground="#DDD7DB">Change install location</Hyperlink>
+   </TextBlock>
+  </StackPanel>
+ </Grid>
+</Window>
