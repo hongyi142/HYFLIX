@@ -10,6 +10,12 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
 
+    FlutterMethodChannel(name: "hyflix/device", binaryMessenger: flutterViewController.engine.binaryMessenger)
+      .setMethodCallHandler { call, result in
+        guard call.method == "memoryMiB" else { return result(FlutterMethodNotImplemented) }
+        result(Int(ProcessInfo.processInfo.physicalMemory >> 20))
+      }
+
     super.awakeFromNib()
   }
 }

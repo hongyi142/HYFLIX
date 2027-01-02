@@ -259,6 +259,10 @@ class _PlayerState extends State<Player> {
   /// A new engine for each video, so nothing carries over from the last one.
   void _load([bool find = true, bool fresh = false]) {
     _shut();
+    if (_danmuFor != (widget.k, ep) || !app.danmu) {
+      _danmuFor = null;
+      _danmu = null;
+    }
     _peek?.cancel();
     _peek = null;
     trim = _marked = false;
@@ -377,9 +381,54 @@ class _PlayerState extends State<Player> {
     });
   }
 
-  void _start(String url, {bool slow = false}) {
+  int _restartCount = 0;
+  int _opening = 0;
+
+  void _restart(Engine previous, String url, bool slow) {
+    if (!mounted || previous != engine || off || !playing || inParty || trim || adjust || _fast) return;
+    if (_restartCount >= 1) {
+      previous.onDegraded = null;
+      say(tx('Playback is struggling. Try another source.', '播放不流畅，请尝试其他来源。'));
+      return;
+    }
+    _restartCount++;
+    PaintingBinding.instance.imageCache.clear();
+    _switchAt = t;
+    _from = _pct;
+    previous.removeListener(_moved);
+    previous.dispose();
+    engine = null;
+    _net.clear();
+    _start(url, slow: slow, recovering: true);
+    setState(() {});
+  }
+
+  void _start(String url, {bool slow = false, bool recovering = false}) {
+    if (!recovering) _restartCount = 0;
+    final token = ++_opening;
+    final releasing = pendingRelease;
+    if (releasing != null) {
+      engine = null;
+      searching = true;
+      releasing.then((_) {
+        if (!mounted || token != _opening) return;
+        setState(() {
+          searching = false;
+          _attach(url, slow);
+        });
+      });
+      return;
+    }
+    _attach(url, slow);
+  }
+
+  void _attach(String url, bool slow) {
+    _was.clear();
     _leaving = null;
-    engine = newEngine()
+    final current = newEngine();
+    engine = current;
+    current.onDegraded = () => _restart(current, url, slow);
+    current
       ..startAt = _switchAt
       ..addListener(_moved)
       ..open(url, _from, slow: slow);
@@ -429,6 +478,7 @@ class _PlayerState extends State<Player> {
   }
 
   void _stopNow() {
+    _opening++;
     _gen++;
     _net.clear();
     _stop?.call();
@@ -457,7 +507,7 @@ class _PlayerState extends State<Player> {
     _sync();
     captions(_words);
     // In a browser, a video that has played keeps its place and offers to try again.
-    if (engine!.failed && _auto && _canFailover && !(kIsWeb && _watched > 0) && !identical(_leaving, engine)) {
+    if (engine!.failed && _restartCount == 0 && _auto && _canFailover && !(kIsWeb && _watched > 0) && !identical(_leaving, engine)) {
       final e = engine!;
       _leaving = e;
       return scheduleMicrotask(() {
@@ -499,7 +549,7 @@ class _PlayerState extends State<Player> {
 
   /// Faint behind the title and buttons, or neither can be read.
   List<Widget> _flying(double z, {bool faint = false}) => [
-    if (app.danmu && !_danmuHid && !adjust && !trim && _danmuFor == (widget.k, ep) && (_danmu?.isNotEmpty ?? false)) 
+    if (engine != null && app.danmu && !_danmuHid && !adjust && !trim && _danmuFor == (widget.k, ep) && (_danmu?.isNotEmpty ?? false))
       Positioned.fill(
         child: AnimatedOpacity(
           opacity: faint ? .25 : 1,
@@ -552,6 +602,7 @@ class _PlayerState extends State<Player> {
         if (gone()) return;
         if (text != null) {
           await video.addSubs(text, lang, 'HYFLIX $lang $from');
+          if (gone()) return;
           x.title = 'HYFLIX $lang $from';
         }
         x.looking = false;

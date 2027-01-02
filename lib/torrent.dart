@@ -10,6 +10,7 @@ import 'package:libtorrent_flutter/libtorrent_flutter.dart' if (dart.library.js_
 import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'api.dart';
+import 'playback_resources.dart';
 import 'engine.dart' show Track;
 import 'fetch.dart';
 import 'state.dart';
@@ -120,7 +121,7 @@ class Direct {
     try {
       final id = known?.id ?? await _add(src, key, '${(await _temp()).path}/${key.hashCode}', false, stop);
       final files = await _files(id, stop, const Duration(seconds: 60)), want = partFor(files, k, ep, part, hint: hint);
-      final s = _lt.startStream(id, fileIndex: want.id, maxCacheBytes: 64 << 20);
+      final s = _lt.startStream(id, fileIndex: want.id, maxCacheBytes: budget.torrent << 20);
       return Found(s.url, files, () {
         _lt.stopStream(s.id);
         // The library drops a torrent that was only played. One being saved goes on, with just its own file.

@@ -7,7 +7,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'cues.dart';
 import 'remote.dart' show isTv;
 import 'sound.dart';
-import 'ui.dart' show isDesktopOs;
+import 'playback_resources.dart';
 import 'web/device.dart' if (dart.library.js_interop) 'web/browser.dart';
 
 /// A subtitle, sound or picture track inside a video.
@@ -41,6 +41,7 @@ abstract class Engine extends ChangeNotifier {
   double? credits;
 
   /// [from] is where to start, 0 to 100. [slow] waits longer for the first picture.
+  VoidCallback? onDegraded;
   void open(String src, double from, {bool slow = false});
   void play();
   void pause();
@@ -84,8 +85,13 @@ Track? subFor(List<Track> all, bool Function(Track) speaks) {
   return (intro, credits);
 }
 
-class _Mpv extends Engine {
+// A replacement waits for media_kit to stop the previous player and detach its output.
+Future<void>? pendingRelease;
+
+class _Mpv extends Engine with WidgetsBindingObserver {
   _Mpv() {
+    WidgetsBinding.instance.addObserver(this);
+    if (budget == PlaybackBudget.low) PaintingBinding.instance.imageCache.clear();
     final s = _p.stream;
     _on = [
       s.position.listen((x) {
@@ -130,14 +136,18 @@ class _Mpv extends Engine {
       // Small faults are reported here too, so it only counts if nothing has loaded.
       // Outside a browser the video often still opens after one, such as while TorBox is fetching it.
       s.error.listen((e) {
-        if (dur > 0 || _waits(e)) return;
+        if (_waits(e)) return;
+        if (dur > 0) {
+          _errors++;
+          return;
+        }
         if (kIsWeb) return _fail();
         _doubt ??= Timer(const Duration(seconds: 8), () => dur == 0 ? _fail() : null);
       }),
     ];
   }
 
-  final _p = Player(configuration: PlayerConfiguration(title: 'HYFLIX', bufferSize: (isDesktopOs ? 128 : isTv ? 32 : 48) * 1024 * 1024));
+  final _p = Player(configuration: PlayerConfiguration(title: 'HYFLIX', bufferSize: budget.forward << 20));
   // Left alone, Android copies every picture through main memory, which TVs and projectors are too slow for.
   // Straight to the graphics chip first, then the copy, then without the video chip.
   late final _screen = VideoController(_p, configuration: VideoControllerConfiguration(hwdec: isTv ? 'mediacodec,mediacodec-copy' : null));
@@ -148,6 +158,62 @@ class _Mpv extends Engine {
   bool _gone = false;
   bool _slow = false;
   late final Timer _late = Timer(Duration(seconds: _slow ? 180 : 45), () => dur == 0 ? _fail() : null);
+
+  final _health = PlaybackHealth();
+  Timer? _monitor;
+  bool _sampling = false;
+  int _errors = 0, _samples = 0;
+  int? _totalFrames;
+  String _decoder = '';
+
+  @override
+  void didHaveMemoryPressure() {
+    PaintingBinding.instance.imageCache.clear();
+    debugPrint('HYFLIX memory pressure at ${t.round()}s');
+    if (!kIsWeb) {
+      _prop('demuxer-max-back-bytes', '2097152').ignore();
+    }
+  }
+
+  void _watch() {
+    _monitor ??= Timer.periodic(const Duration(seconds: 5), (_) {
+      if (_gone || _sampling) return;
+      _sampling = true;
+      _sample().whenComplete(() => _sampling = false).ignore();
+    });
+  }
+
+  Future<void> _sample() async {
+    if (!playing || ended || failed || dur <= 0 || _to != null ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused) {
+      _health.reset();
+      return;
+    }
+    Future<String> read(String key) async => _gone ? '' : await getMpv(_p, key);
+    final decoder = kIsWeb ? 'browser' : await read('hwdec-current');
+    final codec = kIsWeb ? 'browser' : await read('video-codec');
+    final drops = int.tryParse(await read('frame-drop-count'));
+    final frames = kIsWeb ? int.tryParse(await read('total-frames')) : null;
+    final previousFrames = _totalFrames;
+    _totalFrames = frames;
+    final fps = kIsWeb ? 0.0 : double.tryParse(await read('container-fps')) ?? 0;
+    final frameDelta = frames != null && previousFrames != null ? frames - previousFrames : null;
+    if (_gone || !playing || ended || failed || _to != null) return;
+    final seconds = ahead - t;
+    if (_samples++ % 6 == 0 || _decoder != decoder || _errors > 0) {
+      debugPrint('HYFLIX ${budget.name} t=${t.round()}s ${height}p codec=$codec decoder=$decoder ahead=${seconds.round()}s drops=$drops errors=$_errors');
+      _decoder = decoder;
+      _errors = 0;
+    }
+    if (buffering || seconds < 3 || dur - t < 15 ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      _health.reset();
+    } else if (_health.sample(t, drops, fps, frames: frameDelta)) {
+      debugPrint('HYFLIX sustained playback degradation at ${t.round()}s');
+      _health.reset();
+      onDegraded?.call();
+    }
+  }
 
   void _set(VoidCallback f) {
     f();
@@ -202,7 +268,13 @@ class _Mpv extends Engine {
         // Slow servers get time to answer, and subtitle files next to a video are found.
         await _prop('network-timeout', slow ? '170' : '40');
         await _prop('sub-auto', 'fuzzy');
-        if (isTv) await _prop('demuxer-max-back-bytes', '${8 * 1024 * 1024}');
+        if (!kIsWeb) {
+          await _prop('cache-on-disk', 'no');
+          await _prop('demuxer-max-back-bytes', '${budget.backward << 20}');
+          if (budget == PlaybackBudget.low) await _prop('cache-secs', '20');
+        }
+        if (_gone) return;
+        _watch();
         await _prop('start', startAt?.toStringAsFixed(3) ?? '${from.clamp(0, 99).toStringAsFixed(3)}%');
         if (!_gone) await _p.open(Media(src));
       } catch (_) {
@@ -214,9 +286,13 @@ class _Mpv extends Engine {
   @override
   void play() => _p.play().ignore();
   @override
-  void pause() => _p.pause().ignore();
+  void pause() {
+    _health.reset();
+    _p.pause().ignore();
+  }
   @override
   void seek(double to) {
+    _health.reset();
     _aim(to);
     _p.seek(Duration(milliseconds: (to * 1000).round())).ignore();
   }
@@ -269,12 +345,22 @@ class _Mpv extends Engine {
   @override
   void dispose() {
     _gone = true;
+    WidgetsBinding.instance.removeObserver(this);
+    onDegraded = null;
+    _monitor?.cancel();
     _late.cancel();
     _doubt?.cancel();
     for (final x in _on) {
       x.cancel();
     }
-    _p.dispose().ignore();
+    final release = _p.dispose().catchError((Object error) {
+      debugPrint('HYFLIX player cleanup failed: ${error.runtimeType}');
+    });
+    final previous = pendingRelease;
+    final barrier = pendingRelease = previous == null ? release : Future.wait([previous, release]).then<void>((_) {});
+    barrier.whenComplete(() {
+      if (identical(pendingRelease, barrier)) pendingRelease = null;
+    });
     super.dispose();
   }
 }
@@ -319,9 +405,14 @@ class _Web extends _Mpv {
   }
 
   /// Browsers don't say which sounds and subtitles an MKV has, and iPhones and iPads don't open one at all.
+  final _session = RepackSession();
+
   Future<void> _repack(String src, VoidCallback plain) async {
     try {
-      final x = await repack(src, _from, _heardLine).timeout(const Duration(seconds: 40));
+      final x = await repack(_session, src, _from, _heardLine).timeout(const Duration(seconds: 40), onTimeout: () {
+        _session.cancel();
+        return null;
+      });
       if (_gone) return x?.close();
       if (x == null || x.at.isEmpty) {
         _sealed = x != null;
@@ -343,6 +434,7 @@ class _Web extends _Mpv {
   }
 
   void _heardLine(int id, double from, double to, bool ass, String text) {
+    if (_gone) return;
     final all = _files['$id'] ??= [], x = cueOf(from, to, text, ass: ass);
     // Going back brings the same lines again.
     if (x != null && !all.any((y) => y.from == x.from && y.text == x.text)) all.add(x);
@@ -353,7 +445,10 @@ class _Web extends _Mpv {
     _limit?.cancel();
     _last?.cancel();
     _unlisten?.call();
+    _session.cancel();
     _close?.call();
+    _files.clear();
+    releaseBrowserVideo(_p);
     super.dispose();
   }
 
@@ -369,6 +464,7 @@ class _Web extends _Mpv {
 
   @override
   void open(String src, double from, {bool slow = false}) {
+    _watch();
     _from = from.clamp(0, 99);
     void plain() => super.open(src, from, slow: slow);
     if (!src.contains('m3u8')) return _repack(src, plain).ignore();

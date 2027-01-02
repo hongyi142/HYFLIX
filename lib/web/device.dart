@@ -7,6 +7,9 @@ import 'package:path_provider/path_provider.dart';
 import 'package:window_manager/window_manager.dart';
 
 /// Whether anything can leave full screen without the app being told.
+void releaseBrowserVideo(Player player) {}
+int? browserMemoryMiB() => null;
+
 const canFill = true, fillsVideoOnly = false;
 Future<void> fillScreen(bool on) => windowManager.setFullScreen(on);
 
@@ -52,7 +55,11 @@ class Note {
 }
 
 /// The app opens MKV by itself.
-Future<({String at, String tracks, void Function(String) hear, void Function() close})?> repack(String src, double from, void Function(int, double, double, bool, String) line) async => null;
+class RepackSession {
+  void cancel() {}
+}
+
+Future<({String at, String tracks, void Function(String) hear, void Function() close})?> repack(RepackSession session, String src, double from, void Function(int, double, double, bool, String) line) async => null;
 
 Future<void> setMpv(Player p, String k, String v) => (p.platform as NativePlayer).setProperty(k, v);
 Future<String> getMpv(Player p, String k) => (p.platform as NativePlayer).getProperty(k);

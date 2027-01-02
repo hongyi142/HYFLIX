@@ -1,7 +1,8 @@
 // Plays MKV files in browsers that only open MP4, such as on iPhones and iPads. The picture and sound are moved
 // into MP4 pieces while watching, without converting them. Other browsers open MKV, but not its other sounds and subtitles.
 // Mediabunny (mediabunny.min.js, 1.66.8, MPL-2.0, github.com/Vanilagy/mediabunny) reads and writes the files.
-const AHEAD = 30, BEHIND = 15, MB = 2 ** 20;
+const lowMemory = navigator.deviceMemory > 0 && navigator.deviceMemory <= 4;
+const AHEAD = lowMemory ? 20 : 30, BEHIND = lowMemory ? 8 : 15, MB = 2 ** 20;
 // How far pictures can be out of order. H.264 and HEVC allow 16.
 const DEEP = 16;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -10,14 +11,15 @@ const load = () => import("./mediabunny.min.js");
 load().catch(() => {}); // Early, so it's here once there is a link.
 
 /** Reads a file over one steady connection, as servers can take seconds to answer each new one. Null when it isn't an MKV. */
-async function reach(url) {
+async function reach(url, signal) {
   const mkv = (x) => [0x1a, 0x45, 0xdf, 0xa3].every((y, i) => x[i] === y);
   if (url.startsWith("blob:")) {
-    const blob = await (await fetch(url)).blob();
+    const blob = await (await fetch(url, { signal })).blob();
     const read = async (a, b) => new Uint8Array(await blob.slice(a, b).arrayBuffer());
-    return mkv(await read(0, 4)) ? { size: blob.size, read, has: (a, b) => b <= blob.size, close() {} } : null;
+    return mkv(await read(0, 4)) ? { size: blob.size, read, has: (a, b) => b <= blob.size, pass() {}, close() {} } : null;
   }
   const stop = new AbortController();
+  signal.addEventListener("abort", () => stop.abort(), { once: true });
   // Otherwise Chrome holds a request back while another for the same file is open, for up to 20 seconds.
   const cache = "no-store";
   const r = await fetch(url, { cache, signal: stop.signal });
@@ -57,7 +59,7 @@ async function reach(url) {
         x.parts.push(value);
         x.got += value.length;
         tries = 0;
-        const keep = Math.min(x.got - 16 * MB, ...x.wants);
+        const keep = Math.min(x.got - (lowMemory ? 8 : 16) * MB, ...x.wants);
         while (x.start + x.parts[0].length <= keep) x.start += x.parts.shift().length;
       } catch (e) {
         x.from = null;
@@ -235,19 +237,29 @@ async function contents(file) {
 
 /** Null when it isn't an MKV. [at] is the address the video element can open, empty when this browser can't play what
  *  is inside. [from] is where to start, in percent. [tell] gets each line of the subtitles in the video. */
-export async function repack(url, from, tell) {
-  const file = await reach(url);
+export async function repack(url, from, tell, signal) {
+  const file = await reach(url, signal);
   if (!file) return null;
-  let input;
+  let input, objectUrl, closed = false;
   const close = () => {
+    if (closed) return;
+    closed = true;
+    signal.removeEventListener("abort", close);
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
     input?.dispose();
     file.close();
   };
+  signal.addEventListener("abort", close, { once: true });
+  if (signal.aborted) {
+    close();
+    return null;
+  }
   try {
     // iPhones only have the managed kind.
     const Media = self.ManagedMediaSource ?? self.MediaSource;
     const [mb, inner] = await Promise.all([load(), contents(file)]);
-    input = new mb.Input({ source: new mb.CustomSource({ getSize: () => file.size, read: file.read, maxCacheSize: 32 * MB }), formats: [mb.MATROSKA] });
+    if (closed) return null;
+    input = new mb.Input({ source: new mb.CustomSource({ getSize: () => file.size, read: file.read, maxCacheSize: (lowMemory ? 12 : 32) * MB }), formats: [mb.MATROSKA] });
     const video = await input.getPrimaryVideoTrack();
     // Written as hvc1 whatever the file says, the only kind Apple plays.
     const code = (await video?.getCodecParameterString())?.replace(/^hev1/, "hvc1");
@@ -264,14 +276,18 @@ export async function repack(url, from, tell) {
     const length = (await input.getDurationFromMetadata()) ?? (await input.computeDuration());
     file.early = 4 * MB;
 
+    if (closed) return null;
     const media = new Media(), at = URL.createObjectURL(media);
+    objectUrl = at;
     const players = () => Object.values(self["$com.alexmercerind.media_kit.instances"] ?? {});
     // Without this Safari keeps the managed kind closed.
     for (const x of players()) x.disableRemotePlayback = true;
     // Without a sound this browser knows, the picture still plays, as it does when a browser opens the file itself.
     const chosen = { sound: sounds.find((x) => x.main) ?? sounds[0], changed: () => {} };
     media.addEventListener("sourceopen", () => {
+      if (closed) return;
       URL.revokeObjectURL(at);
+      objectUrl = null;
       const el = players().find((x) => x.src === at);
       if (el) feed(mb, el, media, { file, video, chosen, plain: kind(code), length, at: (length * from) / 100, inner, tell }).finally(close);
     }, { once: true });
@@ -383,7 +399,12 @@ async function feed(mb, el, media, { file, video, chosen, plain, length, at, inn
     await settled();
   };
   // Browsers remove on to the next key picture, which can take the one on screen too. So stop at one already watched.
-  const free = (t) => drop(0, keys.findLast((x) => x <= t) ?? 0);
+  const free = (t) => {
+    const index = keys.findLastIndex((x) => x <= t);
+    if (index < 0) return;
+    keys.splice(0, index);
+    return drop(0, keys[0]);
+  };
 
   async function push(n, data) {
     for (;;) {
@@ -433,6 +454,10 @@ async function feed(mb, el, media, { file, video, chosen, plain, length, at, inn
       for (; s && s.timestamp < end && live(n); s = await sounds.getNextPacket(s)) if (s.timestamp >= 0) hear.push({ p: s, at: s.timestamp });
       if (!live(n) || !(see.length || hear.length)) return;
       await push(n, fragment(++number, setup.scales, [{ list: see, end }, { list: hear }]));
+      if (!live(n)) return;
+      if (buffer.buffered.length && el.currentTime - BEHIND > buffer.buffered.start(0) + 5) {
+        await free(el.currentTime - BEHIND);
+      }
       played = true;
       see = [];
       long = 1;
