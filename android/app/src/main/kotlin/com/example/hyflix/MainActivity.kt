@@ -1,5 +1,6 @@
 package com.example.hyflix
 
+import android.app.ActivityManager
 import android.app.UiModeManager
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -16,6 +17,19 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "hyflix/device").setMethodCallHandler { call, result ->
             when (call.method) {
                 "tv" -> result.success(isTv())
+                "memoryMiB" -> {
+                    val manager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+                    val info = ActivityManager.MemoryInfo()
+                    manager.getMemoryInfo(info)
+                    result.success(if (manager.isLowRamDevice) 1 else info.totalMem shr 20)
+                    if (android.os.Build.VERSION.SDK_INT >= 30) {
+                        runCatching {
+                            manager.getHistoricalProcessExitReasons(packageName, 0, 1).firstOrNull()?.let {
+                                android.util.Log.i("HYFLIX", "Previous exit reason=${it.reason} status=${it.status} pssKiB=${it.pss}")
+                            }
+                        }
+                    }
+                }
                 "install" -> try {
                     install(File(call.arguments as String))
                     result.success(null)

@@ -7,6 +7,11 @@ import 'package:media_kit/media_kit.dart';
 import 'package:web/web.dart';
 
 /// iPhones only let a video itself fill the screen, not a page. It then has the phone's own buttons.
+int? browserMemoryMiB() {
+  final gib = window.navigator.getProperty<JSNumber?>('deviceMemory'.toJS);
+  return gib == null ? null : (gib.toDartDouble * 1024).round();
+}
+
 bool get canFill => document.fullscreenEnabled || fillsVideoOnly;
 bool get fillsVideoOnly => !document.fullscreenEnabled && HTMLVideoElement().has('webkitEnterFullscreen');
 
@@ -96,15 +101,46 @@ class Note {
 
 /// An MKV made ready for this browser, see web/mkv.js. Null when the video isn't an MKV. [at] is where to open it,
 /// empty when the browser can't play what is inside. [line] gets the track, start, end, whether it is ass, and the text.
-Future<({String at, String tracks, void Function(String) hear, void Function() close})?> repack(String src, double from, void Function(int, double, double, bool, String) line) async {
+class RepackSession {
+  final controller = AbortController();
+  void cancel() => controller.abort();
+}
+
+Future<({String at, String tracks, void Function(String) hear, void Function() close})?> repack(RepackSession session, String src, double from, void Function(int, double, double, bool, String) line) async {
   final m = await importModule('${document.baseURI}mkv.js'.toJS).toDart;
   void tell(JSNumber id, JSNumber a, JSNumber b, JSBoolean ass, JSString text) => line(id.toDartInt, a.toDartDouble, b.toDartDouble, ass.toDart, text.toDart);
-  final x = await m.callMethodVarArgs<JSPromise<JSObject?>>('repack'.toJS, [src.toJS, from.toJS, tell.toJS]).toDart;
+  final x = await m.callMethodVarArgs<JSPromise<JSObject?>>('repack'.toJS, [src.toJS, from.toJS, tell.toJS, session.controller.signal]).toDart;
   if (x == null) return null;
   String text(String k) => x.getProperty<JSString?>(k.toJS)?.toDart ?? '';
   return (at: text('at'), tracks: text('tracks'), hear: (String id) => x.callMethod<JSAny?>('hear'.toJS, id.toJS), close: () => x.callMethod<JSAny?>('close'.toJS));
 }
 
 Future<void> setMpv(Player p, String k, String v) async {}
-Future<String> getMpv(Player p, String k) async => '[]';
+Future<String> getMpv(Player p, String k) async {
+  if (k != 'frame-drop-count' && k != 'total-frames') return '[]';
+  final video = await _videoOf(p);
+  if (video == null || !video.has('getVideoPlaybackQuality')) return '';
+  final quality = video.getVideoPlaybackQuality();
+  return (k == 'total-frames' ? quality.totalVideoFrames : quality.droppedVideoFrames).toString();
+}
+
+Future<HTMLVideoElement?> _videoOf(Player player) async {
+  final instances = window.getProperty<JSObject?>(r'$com.alexmercerind.media_kit.instances'.toJS);
+  final handle = await player.handle;
+  return instances?.getProperty<HTMLVideoElement?>(handle.toString().toJS);
+}
+
+void releaseBrowserVideo(Player player) {
+  _releaseVideo(player).ignore();
+}
+
+Future<void> _releaseVideo(Player player) async {
+  final video = await _videoOf(player);
+  if (video == null) return;
+  if (window.has('hyflixReleaseHls')) window.callMethod<JSAny?>('hyflixReleaseHls'.toJS, video);
+  if (_filled != video) return;
+  _filled = null;
+  _track = null;
+  _cue = null;
+}
 Future<void> tellMpv(Player p, List<String> x) async {}

@@ -52,18 +52,34 @@
     // So try again from the same place for about a minute, then tell the player (see onStreamLost in browser.dart).
     (function () {
       let Real, last;
+      const lowMemory = navigator.deviceMemory > 0 && navigator.deviceMemory <= 4;
+      window.hyflixReleaseHls = (video) => {
+        if (last?.media !== video) return;
+        last.destroy();
+        last = null;
+      };
       const wrap = (Hls) => class extends Hls {
         constructor(c) {
           // Nobody closes the one before. Watched parts are let go of too: iPads have little memory.
           if (last && !last.media?.isConnected) last.destroy();
-          super({ ...c, backBufferLength: 30 });
+          super({
+            ...c,
+            backBufferLength: lowMemory ? 10 : 30,
+            maxBufferLength: lowMemory ? 20 : 30,
+            maxMaxBufferLength: lowMemory ? 40 : 90,
+            maxBufferSize: (lowMemory ? 16 : 32) * 1024 * 1024,
+          });
           last = this;
-          let tries = 0, mended = 0, wait;
+          let tries = 0, repairs = 0, mended = 0, wait;
           this.on("hlsFragBuffered", () => (tries = 0));
-          this.on("hlsDestroying", () => clearTimeout(wait));
+          this.on("hlsDestroying", () => {
+            clearTimeout(wait);
+            if (last === this) last = null;
+          });
           this.on("hlsError", (_, e) => {
             if (!e.fatal || !this.media?.duration) return;
-            if (e.type === "mediaError" && Date.now() - mended > 5000) {
+            if (e.type === "mediaError" && repairs < 2 && Date.now() - mended > 5000) {
+              repairs++;
               mended = Date.now();
               return this.recoverMediaError();
             }

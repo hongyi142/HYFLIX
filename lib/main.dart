@@ -15,6 +15,7 @@ import 'shell.dart';
 import 'splash.dart';
 import 'state.dart';
 import 'remote.dart';
+import 'playback_resources.dart';
 import 'ui.dart';
 import 'update.dart';
 import 'web/device.dart' if (dart.library.js_interop) 'web/browser.dart';
@@ -23,6 +24,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
   await findTv();
+  await configurePlayback(desktop: isDesktopOs, tv: isTv);
   if (isDesktopOs && !kIsWeb) {
     await windowManager.ensureInitialized();
     await windowManager.setMinimumSize(const Size(400, 640));

@@ -8,6 +8,7 @@ import 'package:flutter/material.dart' hide Title;
 import 'package:flutter/services.dart';
 import 'data.dart';
 import 'icons.dart';
+import 'playback_resources.dart';
 import 'remote.dart';
 import 'state.dart';
 import 'words.dart';
@@ -139,7 +140,12 @@ class Art extends StatelessWidget {
       child: ColoredBox(
         color: const Color(0xff1b1c22),
         // shortcut: pictures are kept only while the app is open, save them to disk for offline use with real downloads.
-        child: path.isEmpty ? _none(t) : netImage(path, size, _none(t)),
+        child: path.isEmpty ? _none(t) : !big && budget == PlaybackBudget.low
+            ? LayoutBuilder(builder: (context, bounds) {
+                final pixels = bounds.maxWidth * MediaQuery.devicePixelRatioOf(context);
+                return netImage(path, size, _none(t), width: pixels.isFinite && pixels > 0 ? pixels.ceil() : null);
+              })
+            : netImage(path, size, _none(t)),
       ),
     );
   }
@@ -148,8 +154,9 @@ class Art extends StatelessWidget {
 }
 
 /// A TMDB picture that fades in, or [none] when it can't be loaded.
-Widget netImage(String path, String size, Widget none) => Image.network(
+Widget netImage(String path, String size, Widget none, {int? width}) => Image.network(
   'https://image.tmdb.org/t/p/$size$path',
+  cacheWidth: width,
   fit: BoxFit.cover,
   excludeFromSemantics: true,
   gaplessPlayback: true,

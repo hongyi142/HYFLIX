@@ -1,6 +1,8 @@
 #include "flutter_window.h"
 
 #include <optional>
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -25,6 +27,22 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  flutter::MethodChannel<flutter::EncodableValue> device(
+      flutter_controller_->engine()->messenger(), "hyflix/device",
+      &flutter::StandardMethodCodec::GetInstance());
+  device.SetMethodCallHandler([](const auto& call, auto result) {
+    if (call.method_name() != "memoryMiB") {
+      result->NotImplemented();
+      return;
+    }
+    MEMORYSTATUSEX memory{};
+    memory.dwLength = sizeof(memory);
+    if (GlobalMemoryStatusEx(&memory)) {
+      result->Success(flutter::EncodableValue(static_cast<int>(memory.ullTotalPhys >> 20)));
+    } else {
+      result->Success();
+    }
+  });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {

@@ -1168,6 +1168,32 @@ void main() {
     await t.pump(const Duration(seconds: 1));
   });
 
+  testWidgets('recovery waits for disposal, resumes once and keeps the source', (t) async {
+    await start(t, sizes['desktop']!);
+    openPlayer(nav.currentContext!, 't225008', 2);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    final original = FakeEngine.last!..seek(1234);
+    final source = FakeEngine.opened.last;
+    final before = FakeEngine.opened.length;
+    final release = Completer<void>();
+    pendingRelease = release.future;
+    original.onDegraded!();
+    await t.pump();
+    expect(FakeEngine.opened.length, before);
+    pendingRelease = null;
+    release.complete();
+    await t.pump();
+    final replacement = FakeEngine.last!;
+    expect(replacement, isNot(original));
+    expect(replacement.startAt, 1234);
+    expect(FakeEngine.opened.last, source);
+    replacement.onDegraded!();
+    await t.pump();
+    expect(FakeEngine.opened.length, before + 1);
+    await finish(t);
+  });
+
   testWidgets('a finger holds for 2x, swipes, and taps twice to skip, but never pauses', (t) async {
     await start(t, sizes['desktop']!);
     openPlayer(nav.currentContext!, 't225008', 2);

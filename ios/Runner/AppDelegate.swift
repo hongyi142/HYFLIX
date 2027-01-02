@@ -12,5 +12,12 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HyflixDevice") {
+      FlutterMethodChannel(name: "hyflix/device", binaryMessenger: registrar.messenger())
+        .setMethodCallHandler { call, result in
+          guard call.method == "memoryMiB" else { return result(FlutterMethodNotImplemented) }
+          result(Int(ProcessInfo.processInfo.physicalMemory >> 20))
+        }
+    }
   }
 }
